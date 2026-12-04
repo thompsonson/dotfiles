@@ -71,6 +71,7 @@ run_lint() {
         "$REPO_DIR/dot_local/bin/executable_sysmon"
         "$REPO_DIR/dot_local/bin/executable_sysbak"
         "$REPO_DIR/dot_local/bin/executable_claude-tmp-clean"
+        "$REPO_DIR/dot_local/bin/executable_claude-disk-guard"
     )
 
     # Add run_once scripts (only pure shell, not .tmpl - Go templates confuse shellcheck)
@@ -126,6 +127,7 @@ run_syntax() {
         "$REPO_DIR/dot_local/bin/executable_sysmon"
         "$REPO_DIR/dot_local/bin/executable_sysbak"
         "$REPO_DIR/dot_local/bin/executable_claude-tmp-clean"
+        "$REPO_DIR/dot_local/bin/executable_claude-disk-guard"
     )
 
     if has_cmd python3; then
@@ -244,6 +246,7 @@ run_smoke() {
 
     smoke_sysbak_doctor || smoke_failed=1
     smoke_claude_tmp_clean || smoke_failed=1
+    smoke_claude_disk_guard || smoke_failed=1
     smoke_review_round || smoke_failed=1
 
     return $smoke_failed
@@ -732,6 +735,73 @@ smoke_sysbak_doctor() {
     fi
 
     unset -f doctor
+    rm -rf "$t"
+    return $failed
+}
+
+# claude-disk-guard against a fake `df` reporting chosen usage.
+smoke_claude_disk_guard() {
+    local script="$REPO_DIR/dot_local/bin/executable_claude-disk-guard"
+    local t failed=0 out rc
+    t=$(mktemp -d)
+
+    # fake_df <capacity>: a df that reports / at <capacity>, 20 GiB free.
+    fake_df() {
+        cat > "$t/df" <<EOF
+#!/bin/bash
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+echo "/dev/fake 480000000 400000000 20971520 $1 /"
+EOF
+        chmod +x "$t/df"
+    }
+    guard() { echo '{"tool_name":"Bash"}' | PATH="$t:$PATH" bash "$script"; }
+
+    fake_df "91%"
+    out=$(guard); rc=$?
+    if [[ $rc -eq 0 && -z "$out" ]]; then
+        pass "claude-disk-guard silent below 92%"
+    else
+        fail "claude-disk-guard below 92% (exit $rc, output: $out)"; failed=1
+    fi
+
+    fake_df "92%"
+    out=$(guard); rc=$?
+    if [[ $rc -eq 0 ]] && has_cmd jq \
+        && jq -e '.systemMessage == "Disk / is 92% full (20 GB free)."
+                  and .hookSpecificOutput.hookEventName == "PreToolUse"
+                  and (.hookSpecificOutput.additionalContext | test("92% full, with 20 GB free"))
+                  and (.hookSpecificOutput | has("permissionDecision") | not)' <<<"$out" >/dev/null; then
+        pass "claude-disk-guard warns at 92% without deciding"
+    else
+        fail "claude-disk-guard at 92% (exit $rc, output: $out)"; failed=1
+    fi
+
+    fake_df "96%"
+    out=$(guard); rc=$?
+    if [[ $rc -eq 0 ]] && has_cmd jq \
+        && jq -e '(.systemMessage | startswith("DISK / IS 96% FULL: ONLY 20 GB FREE."))
+                  and (.hookSpecificOutput.additionalContext | test("critical disk warning"))' <<<"$out" >/dev/null; then
+        pass "claude-disk-guard warns in capitals at 96%"
+    else
+        fail "claude-disk-guard at 96% (exit $rc, output: $out)"; failed=1
+    fi
+
+    fake_df "n/a"
+    out=$(guard); rc=$?
+    if [[ $rc -eq 0 && -z "$out" ]]; then
+        pass "claude-disk-guard silent when df output is unreadable"
+    else
+        fail "claude-disk-guard unreadable df (exit $rc, output: $out)"; failed=1
+    fi
+
+    printf '#!/bin/bash\nexit 1\n' > "$t/df"
+    out=$(guard); rc=$?
+    if [[ $rc -eq 0 && -z "$out" ]]; then
+        pass "claude-disk-guard silent when df fails"
+    else
+        fail "claude-disk-guard failing df (exit $rc, output: $out)"; failed=1
+    fi
+
     rm -rf "$t"
     return $failed
 }

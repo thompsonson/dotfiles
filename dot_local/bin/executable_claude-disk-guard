@@ -1,0 +1,59 @@
+#!/bin/bash
+# ============================================================================
+# claude-disk-guard - Claude Code PreToolUse hook that warns when a disk fills
+# ============================================================================
+# Runs before every tool call (matcher "*" in ~/.claude/settings.json).
+#
+#   below WARN (92%)       prints nothing, exits 0: nothing reaches Claude or
+#                          the user, so the common case costs no context.
+#   WARN to CRITICAL-1     one JSON object on stdout: `systemMessage` for the
+#                          user, `hookSpecificOutput.additionalContext` for
+#                          Claude.
+#   CRITICAL (96%) and up  the same, with the user's message in capitals.
+#
+# It never blocks a tool call: every path exits 0, and a failure to read the
+# disk prints nothing. A hook that exits 2 would deny the call, and one that
+# fails any other way shows an error on every tool call.
+#
+# Claude's text states facts, never orders: imperative text in hook output can
+# trip prompt-injection defences.
+#
+# Usage: claude-disk-guard            (reads the hook's JSON on stdin, ignores it)
+#
+# Environment:
+#   CLAUDE_DISK_GUARD_PATH      path whose filesystem is checked (default /)
+#   CLAUDE_DISK_GUARD_WARN      percent at which to warn (default 92)
+#   CLAUDE_DISK_GUARD_CRITICAL  percent at which to warn in capitals (default 96)
+# ============================================================================
+
+set -u
+
+CHECK_PATH="${CLAUDE_DISK_GUARD_PATH:-/}"
+WARN="${CLAUDE_DISK_GUARD_WARN:-92}"
+CRITICAL="${CLAUDE_DISK_GUARD_CRITICAL:-96}"
+
+# Drain the hook input, so Claude Code never writes into a closed pipe.
+cat >/dev/null 2>&1 || true
+
+# `df -P` keeps each filesystem on one line; -k fixes the unit on macOS too.
+read -r pct avail_kb < <(df -Pk "$CHECK_PATH" 2>/dev/null \
+  | awk 'NR == 2 { sub(/%$/, "", $5); print $5, $4 }') || exit 0
+[[ "${pct:-}" =~ ^[0-9]+$ && "${avail_kb:-}" =~ ^[0-9]+$ ]] || exit 0
+[[ "$WARN" =~ ^[0-9]+$ && "$CRITICAL" =~ ^[0-9]+$ ]] || exit 0
+(( pct < WARN )) && exit 0
+
+free_gb=$(( avail_kb / 1048576 ))
+# The path lands inside JSON strings: drop the characters that would end one.
+mount=${CHECK_PATH//[\"\\]/}
+
+if (( pct >= CRITICAL )); then
+  user="DISK ${mount} IS ${pct}% FULL: ONLY ${free_gb} GB FREE. FREE SPACE BEFORE THE NEXT PULL, BUILD OR INSTALL."
+  claude="Disk ${mount} is ${pct}% full, with ${free_gb} GB free; the machine is close to running out of space. Image pulls, builds, installs and large downloads on it can fill the disk and break running services and other sessions. The user has been shown a critical disk warning."
+else
+  user="Disk ${mount} is ${pct}% full (${free_gb} GB free)."
+  claude="Disk ${mount} is ${pct}% full, with ${free_gb} GB free. Image pulls, builds, installs and large downloads on this machine can fill it."
+fi
+
+printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' \
+  "$user" "$claude"
+exit 0
