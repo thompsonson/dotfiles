@@ -48,5 +48,19 @@
   "feedbackDrafts": "off",
   "autoCompactEnabled": true,
   "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$HOME/.local/bin/claude-disk-guard\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
 }
