@@ -894,7 +894,7 @@ def do_round(args, findings_in: list[dict] | None, meta: dict) -> int:
             tag += f" [reviewer: {r['claimed_origin']}]"
         again = f" (repeat of {r['repeat_of']})" if r.get("repeat_of") else ""
         cls = f"{r['class']:<7}" if r.get("class") else ""
-        print(f"  {r['id']:<6} {r['severity']:<6} {r['kind']:<6} {cls}{tag:<16} {where}  {r['summary']}{again}")
+        print(f"  {r['id']:<6} {r['severity']:<6} {r['kind']:<8} {cls}{tag:<16} {where}  {r['summary']}{again}")
     print(summary_line(run))
     if run.get("posted"):
         print(f"review-round: posted {run['posted']}")
@@ -910,13 +910,19 @@ def decision_block(rows: list[dict]) -> str:
     lines = ["", "## For the person in charge: a decision is needed", ""]
     for r in rows:
         where = where_of(r)
+        parts = []
+        if r.get("class") == "design":
+            parts.append("design")
+        elif r.get("class") == "unclassed":
+            parts.append("unclassed: design or text?")
         if r.get("kind") == "security":
-            what = "security: does it need action, and does the response fit?"
-        else:
-            what = "design" if r.get("class") == "design" else "unclassed: design or text?"
+            parts.append("security: does it need action, and does the response fit?")
+        what = "; ".join(parts)
         lines.append(f"- {r['id']} [{r['severity']} {r['kind']}, {what}] {where}")
-        for label, key in (("Finding", "summary"), ("Scenario", "scenario"),
-                           ("Proposed response" if r.get("kind") == "security" else "Open question", "fix")):
+        fix_label = "Proposed response" if r.get("kind") == "security" else "Open question"
+        if r.get("kind") == "security" and r.get("class") in ("design", "unclassed"):
+            fix_label = "Open question / proposed response"
+        for label, key in (("Finding", "summary"), ("Scenario", "scenario"), (fix_label, "fix")):
             text = " ".join(str(r.get(key) or "").split())
             if text:
                 lines.append(f"  {label}: {text}")

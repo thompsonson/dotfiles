@@ -50,7 +50,7 @@ Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 
 - **polish**: nothing behaves wrongly — wording, naming, docs, a weak test, style.
 - **security**: a point with a security bearing that the reviewer noticed. It is not a bug to fix: see below.
 - Severity says how much harm; kind says whether there is any. An unlikely bug is a low bug, not polish.
-- A round is `clean` only when it has no bugs and no high or medium findings.
+- A round is `clean` only when it has no bugs, no security findings, and no high or medium findings.
 - The summary line counts the bugs: `clean — 0 high, 0 medium, 1 low` is polish only.
 - A finding recorded without a kind counts as a bug.
 
