@@ -612,6 +612,21 @@ FAKE
         fail "review-round kinds (rc $rc1 $rc2): $o1 / $o2 / $o3 / $(cat "$t/kind-run" 2>/dev/null) / $(grep -A5 '## Earlier' "$t/claude-prompt")"; failed=1
     fi
 
+    # A security finding is not a bug: it goes to the person in charge, and exits 4.
+    # The code method asks for no threat analysis.
+    local rs=("${rr[@]/#REVIEW_ROUND_HOME=*/REVIEW_ROUND_HOME=$t/log-sec}")
+    printf '[{"severity":"medium","kind":"security","summary":"token in log","scenario":"x","fix":"drop it"}]' > "$t/sec.json"
+    local os rcs
+    os=$(cd "$t/repo" && "${rs[@]}" record --findings "$t/sec.json" 2>&1); rcs=$?
+    if [[ $rcs -eq 4 ]] && grep -q "round 1/2: findings — 0 high, 1 medium, 0 low; 1 security for the person in charge" <<<"$os" \
+        && grep -q "security: does it need action" <<<"$os" && grep -q "Proposed response: drop it" <<<"$os" \
+        && grep -q '"kind": "security"' "$t/log-sec/findings.jsonl" \
+        && grep -q "not a security review" "$script" && grep -q "Do no threat analysis" "$script"; then
+        pass "review-round hands a security finding to the person in charge"
+    else
+        fail "review-round security (rc $rcs): $os"; failed=1
+    fi
+
     # Two runs at once take different rounds
     (cd "$t/repo" && "${rr[@]}" allow feat 2 --by person >/dev/null)
     (cd "$t/repo" && SLOW=1 "${rr[@]}" run --no-post >"$t/p1" 2>&1) &

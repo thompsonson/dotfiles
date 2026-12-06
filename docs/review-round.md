@@ -41,13 +41,14 @@ The comment holds:
 The comment's address goes in the run's log line (`posted`), or the failure (`post_error`).
 `--no-post` skips the comment.
 
-Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused (over the limit), 4 a decision is needed (a model round's design or unclassed finding).
+Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused (over the limit), 4 a decision is needed (a model round's design or unclassed finding, or any security finding).
 
 ## Bugs and polish
 
 - Each finding has a kind as well as a severity.
-- **bug**: some input or state gives a wrong result — a crash, a hang, a wrong answer, lost data, a leak, a security hole.
+- **bug**: some input or state gives a wrong result — a crash, a hang, a wrong answer, lost data, a resource leak.
 - **polish**: nothing behaves wrongly — wording, naming, docs, a weak test, style.
+- **security**: a point with a security bearing that the reviewer noticed. It is not a bug to fix: see below.
 - Severity says how much harm; kind says whether there is any. An unlikely bug is a low bug, not polish.
 - A round is `clean` only when it has no bugs and no high or medium findings.
 - The summary line counts the bugs: `clean — 0 high, 0 medium, 1 low` is polish only.
@@ -55,6 +56,15 @@ Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 
 
 Why: severity alone let "low" mean both "rare bug" and "polish".
 A rule of "fix highs and mediums" then merged real bugs, such as a search that hangs on a FIFO.
+
+## No threat analysis
+
+- A code round reviews correctness only. It does no threat analysis and looks for no security weaknesses.
+- Why: reviewers did informal, ad hoc threat analysis without the system's full context, and raised fears rather than defects.
+- A point with a security bearing that the reviewer notices anyway is a **security** finding: what it saw, and the response it proposes.
+- Any security finding makes the round exit 4, and prints it for the person in charge.
+- The person in charge decides whether it needs action, and whether the proposed response fits.
+- The agent fixes nothing on the branch until they decide, as for a model round's design finding.
 
 ## Model rounds
 

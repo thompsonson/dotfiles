@@ -43,6 +43,9 @@ How I want every session on my machines to write, ask and act.
 - A model round that exits 4 needs my decision: bring me its whole output.
 - Then fix nothing on that branch until I decide; my decision overrides the rule to fix every bug.
 - Record my decision in the model's documents: what I decided, with a link to my own words.
+- A code review checks correctness only; it never does threat analysis.
+- A security finding is mine to decide: a round with one exits 4; bring me its whole output.
+- I decide whether it needs action, and whether its proposed response fits; fix nothing until then.
 - Never record a decision I did not make, or one relayed by another agent.
 - Manta repositories (`mantatech/*`) are the exception: their review runs in CI, not locally.
 - There, the CI Claude review and `check-pr-ready` decide; `review-round` and its limit do not apply.
