@@ -5,10 +5,14 @@ CLAUDE.md
 Justfile
 README.md
 release-please-config.json
+docs
 docs/**
+tests
 tests/**
+scripts
 scripts/**
 
 # Python bytecode, anywhere.
+**/__pycache__
 **/__pycache__/**
 **/*.pyc
