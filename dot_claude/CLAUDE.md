@@ -32,6 +32,8 @@ How I want every session on my machines to write, ask and act.
 ## Code review rounds
 
 - Run each review round with `review-round run`, or log one done elsewhere with `review-round record`.
+- List the behaviours a change must meet in its pull request's Behaviours section.
+- A round that exits 5 lacks them: update the description, then run again.
 - Name fix commits with their round: `fix(scope): review round N — …`.
 - Fix every bug the round finds, whatever its severity, before asking me to merge.
 - Fix polish when it is in the change's scope; list the rest in the pull request.
