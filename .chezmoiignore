@@ -1,0 +1,14 @@
+# Files that belong to this repository, not to the home directory.
+# chezmoi doesn't read .gitignore, so each needs a line here.
+CHANGELOG.md
+CLAUDE.md
+Justfile
+README.md
+release-please-config.json
+docs/**
+tests/**
+scripts/**
+
+# Python bytecode, anywhere.
+**/__pycache__/**
+**/*.pyc

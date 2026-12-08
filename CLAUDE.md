@@ -57,6 +57,7 @@ This is a chezmoi-managed dotfiles repository that supports:
 - `dot_*` files become `.*` files in the home directory
 - `run_once_*` scripts execute once during setup
 - Templates use Go text/template syntax with chezmoi data
+- `.chezmoiignore` keeps repository-only files (docs, tests, scripts, README, this file) and Python bytecode out of the home directory; chezmoi doesn't read `.gitignore`
 
 ## Platform Detection
 
