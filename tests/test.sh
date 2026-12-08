@@ -639,15 +639,20 @@ FAKE
     on=$(cd "$t/repo" && DESC="$t/desc-none.md" "${rd[@]}" run --pr 7 2>&1); rn=$?
     cp "$t/comment.md" "$t/comment-refused.md"
     oe=$(cd "$t/repo" && "${rd[@]}" run --no-post --description "$t/desc-empty.md" 2>&1); re=$?
+    local ou ru ox rx
+    printf '\377\376## Behaviours\n' > "$t/desc-bytes.md"
+    ou=$(cd "$t/repo" && "${rd[@]}" run --no-post --description "$t/desc-bytes.md" 2>&1); ru=$?
+    ox=$(cd "$t/repo" && "${rd[@]}" run --no-post --description "$t/no-such-desc.md" 2>&1); rx=$?
     og=$(cd "$t/repo" && "${rd[@]}" run --pr 7 2>&1); rg=$?
-    if [[ $rn -eq 5 && $re -eq 5 && $rg -eq 1 ]] \
+    if [[ $rn -eq 5 && $re -eq 5 && $ru -eq 5 && $rx -eq 5 && $rg -eq 1 ]] \
+        && grep -q "could not read --description" <<<"$ou" && grep -q "could not read --description" <<<"$ox" \
         && grep -q "not reviewed: the description has no Behaviours section, or leaves it empty" <<<"$on" \
         && grep -q "Not reviewed: .*Give this pull request's description a Behaviours section" "$t/comment-refused.md" \
         && grep -q "round 1/2: refused" <<<"$oe" && grep -q "round 1/2: findings" <<<"$og" \
         && grep -q '"refused_because"' "$t/log-desc/runs.jsonl"; then
         pass "review-round won't review a PR whose description lacks its behaviours (exit 5)"
     else
-        fail "review-round needs behaviours ($rn $re $rg): $on / $oe / $og"; failed=1
+        fail "review-round needs behaviours ($rn $re $ru $rx $rg): $on / $oe / $ou / $ox / $og"; failed=1
     fi
 
     # Headings of any level, either spelling; a deeper heading stays inside the section;
@@ -663,6 +668,9 @@ assert rr.missing_from("## Behaviours\n### B-1\n## Next\n") == []
 assert rr.missing_from("## Behaviours\n## Next\nB-1 x\n") == ["Behaviours"]
 assert rr.missing_from("## Behaviours\n<!--\nfill in\n-->\n") == ["Behaviours"]
 assert rr.missing_from("Behaviours: B-1\n") == ["Behaviours"]
+assert rr.missing_from("```sh\n# Behaviours\nx\n```\n") == ["Behaviours"]
+assert rr.missing_from("## Behaviours\n```py\n# a comment\n```\n") == []
+assert rr.section("## Behaviours\nB-1\n~~~\n## not a heading\n~~~\nB-2\n## Next\n", rr.NEEDED_SECTIONS["Behaviours"]).endswith("B-2")
 PY2
     then
         pass "review-round finds the Behaviours section by heading, ignoring template comments"
