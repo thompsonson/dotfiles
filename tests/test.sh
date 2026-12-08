@@ -286,9 +286,15 @@ cat <<'JSON'
 JSON
 FAKE
     chmod +x "$t/claude"
-    # Fake gh: keeps the comment body, prints a comment address
+    # The pull request's description: a code round reviews against its Behaviours
+    printf '## Summary\n\nAdds d.\n\n## Behaviours\n\n- B-1: f.txt lists a to e.\n' > "$t/desc.md"
+    # Fake gh: answers pr view with that description; keeps a comment body, prints its address
     cat > "$t/gh" <<FAKE
 #!/bin/sh
+if [ "\$1 \$2" = "pr view" ]; then
+  python3 -c 'import json, sys; print(json.dumps({"body": open(sys.argv[1]).read()}))' "\${DESC:-$t/desc.md}"
+  exit 0
+fi
 cat > "$t/comment.md"
 echo "https://github.com/o/r/pull/7#issuecomment-1"
 FAKE
@@ -338,7 +344,7 @@ PY
 
     # A gh that can't start still leaves the run logged
     out=$(cd "$t/repo" && "${rr[@]/#REVIEW_ROUND_GH=*/REVIEW_ROUND_GH=$t/no-such-gh}" allow feat 1 --by person 2>&1)
-    out=$(cd "$t/repo" && "${rr[@]/#REVIEW_ROUND_GH=*/REVIEW_ROUND_GH=$t/no-such-gh}" run --pr 7 2>&1); rc=$?
+    out=$(cd "$t/repo" && "${rr[@]/#REVIEW_ROUND_GH=*/REVIEW_ROUND_GH=$t/no-such-gh}" run --pr 7 --description "$t/desc.md" 2>&1); rc=$?
     if [[ $rc -eq 1 ]] && grep -q "could not comment" <<<"$out" && tail -1 "$t/log/runs.jsonl" | grep -q '"post_error"' \
         && tail -1 "$t/log/runs.jsonl" | grep -q '"result": "findings"'; then
         pass "review-round logs the run when the comment can't be posted"
@@ -414,6 +420,7 @@ PY
     # A fork's pull request from a branch of the same name comes first, and is not ours
     cat > "$t/gh-find" <<FAKE
 #!/bin/sh
+if [ "\$1 \$2" = "pr view" ]; then exec "$t/gh" "\$@"; fi
 if [ "\$1 \$2" = "pr list" ]; then
   printf '%s\\n' "\$@" > "$t/gh-find-args"
   echo '[{"number":9,"isCrossRepository":true,"baseRefName":"main"},{"number":7,"isCrossRepository":false,"baseRefName":"main"}]'
@@ -490,6 +497,7 @@ PY
     # Of two open pull requests from the branch, the one into the reviewed base
     cat > "$t/gh-two" <<FAKE
 #!/bin/sh
+if [ "\$1 \$2" = "pr view" ]; then exec "$t/gh" "\$@"; fi
 if [ "\$1 \$2" = "pr list" ]; then
   echo "\$TWO"
   exit 0
@@ -521,7 +529,7 @@ FAKE
     printf '#!/bin/sh\necho %s\n' "'[{\"number\":\"seven\",\"isCrossRepository\":false,\"baseRefName\":\"main\"}]'" > "$t/gh-odd"
     chmod +x "$t/gh-odd"
     out=$(cd "$t/repo" && env REVIEW_ROUND_HOME="$t/log-odd" REVIEW_ROUND_CLAUDE="$t/claude" \
-        REVIEW_ROUND_GH="$t/gh-odd" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run 2>&1); rc=$?
+        REVIEW_ROUND_GH="$t/gh-odd" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run --description "$t/desc.md" 2>&1); rc=$?
     if [[ $rc -eq 1 ]] && grep -q "not a list of pull requests" <<<"$out" \
         && tail -1 "$t/log-odd/runs.jsonl" | grep -q '"result": "findings"'; then
         pass "review-round logs an odd gh answer rather than crashing"
@@ -533,7 +541,7 @@ FAKE
     printf '#!/bin/sh\necho "gh: not logged in" >&2\nexit 4\n' > "$t/gh-fail"
     chmod +x "$t/gh-fail"
     out=$(cd "$t/repo" && env REVIEW_ROUND_HOME="$t/log-fail" REVIEW_ROUND_CLAUDE="$t/claude" \
-        REVIEW_ROUND_GH="$t/gh-fail" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run 2>&1); rc=$?
+        REVIEW_ROUND_GH="$t/gh-fail" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run --description "$t/desc.md" 2>&1); rc=$?
     if grep -q "could not ask gh for the pull request: gh: not logged in; not posted" <<<"$out" \
         && tail -1 "$t/log-fail/runs.jsonl" | grep -q '"post_error": "could not ask gh'; then
         pass "review-round logs a failed PR lookup, rather than reporting no PR"
@@ -544,7 +552,7 @@ FAKE
 
     # An origin that is not on GitHub is not asked, and nothing is said about it
     out=$(cd "$t/repo" && env REVIEW_ROUND_HOME="$t/log-local" REVIEW_ROUND_CLAUDE="$t/claude" \
-        REVIEW_ROUND_GH="$t/gh-fail" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run 2>&1); rc=$?
+        REVIEW_ROUND_GH="$t/gh-fail" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run --description "$t/desc.md" 2>&1); rc=$?
     if ! grep -q "not posted" <<<"$out" && ! grep -q post_error "$t/log-local/runs.jsonl"; then
         pass "review-round looks for no PR when origin is not on GitHub"
     else
@@ -554,7 +562,7 @@ FAKE
     # A symlink is a note in the reviewer's copy, never followed; the copy is removed
     ln -s /etc/hostname "$t/repo/out" && "${g[@]}" -C "$t/repo" add out && "${g[@]}" -C "$t/repo" commit -q -m link
     (cd "$t/repo" && "${rr[@]}" allow feat 1 --by person >/dev/null)
-    out=$(cd "$t/repo" && "${rr[@]}" run --no-post 2>&1); rc=$?
+    out=$(cd "$t/repo" && "${rr[@]}" run --description "$t/desc.md" --no-post 2>&1); rc=$?
     "${g[@]}" -C "$t/repo" reset -q --hard HEAD~1
     if [[ $rc -eq 1 ]] && ! grep -q LINK "$t/claude-saw" \
         && grep -q "a symlink to /etc/hostname, not followed" "$t/claude-saw" \
@@ -565,7 +573,7 @@ FAKE
     fi
 
     # An exit inside the run (here a missing --method file) still closes its line
-    out=$(cd "$t/repo" && "${rr[@]}" run --no-post --method "$t/no-such-method" 2>&1); rc=$?
+    out=$(cd "$t/repo" && "${rr[@]}" run --description "$t/desc.md" --no-post --method "$t/no-such-method" 2>&1); rc=$?
     if [[ $rc -eq 2 ]] && tail -1 "$t/log/runs.jsonl" | grep -q '"result": "error"'; then
         pass "review-round closes the run when it exits early"
     else
@@ -575,7 +583,7 @@ FAKE
     # A reply with no findings data is an error, and errors use up no rounds
     printf '#!/bin/sh\necho "{\\"result\\": \\"no data\\"}"\n' > "$t/claude-bad"
     chmod +x "$t/claude-bad"
-    out=$(cd "$t/repo" && "${rr[@]/#REVIEW_ROUND_CLAUDE=*/REVIEW_ROUND_CLAUDE=$t/claude-bad}" run 2>&1); rc=$?
+    out=$(cd "$t/repo" && "${rr[@]/#REVIEW_ROUND_CLAUDE=*/REVIEW_ROUND_CLAUDE=$t/claude-bad}" run --description "$t/desc.md" 2>&1); rc=$?
     if [[ $rc -eq 2 ]] && grep -q "round 5/5: error" <<<"$out"; then
         pass "review-round logs an empty reply as an error"
     else
@@ -606,16 +614,73 @@ FAKE
         && python3 -c 'import sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("\"kind\": \"polish\", ", ""))' "$t/log-kind/findings.jsonl" \
         && ! grep -q '"kind": "polish"' "$t/log-kind/findings.jsonl" \
         && (cd "$t/repo" && "${rk[@]}" allow feat 1 --by person >/dev/null \
-            && "${rk[@]}" run --no-post >"$t/kind-run" 2>&1; grep -q -- "- r1.1 \[low bug\]" "$t/claude-prompt"); then
+            && "${rk[@]}" run --description "$t/desc.md" --no-post >"$t/kind-run" 2>&1; grep -q -- "- r1.1 \[low bug\]" "$t/claude-prompt"); then
         pass "review-round counts a low bug as a finding, and low polish as clean"
     else
         fail "review-round kinds (rc $rc1 $rc2): $o1 / $o2 / $o3 / $(cat "$t/kind-run" 2>/dev/null) / $(grep -A5 '## Earlier' "$t/claude-prompt")"; failed=1
     fi
 
+    # A code round reviews against the description's Behaviours, which reach the prompt
+    if grep -q "^## The pull request's description" "$t/claude-prompt" \
+        && grep -q -- "- B-1: f.txt lists a to e." "$t/claude-prompt" \
+        && grep -q "| where | behaviour | finding |" "$t/comment.md"; then
+        pass "review-round gives the reviewer the PR description's behaviours"
+    else
+        fail "review-round description in prompt: $(grep -A8 'description' "$t/claude-prompt" | head -12)"; failed=1
+    fi
+
+    # A description with no Behaviours section, or only a template comment under it, is
+    # not reviewed: exit 5, a comment saying so, and no round used
+    local rd=("${rr[@]/#REVIEW_ROUND_HOME=*/REVIEW_ROUND_HOME=$t/log-desc}")
+    printf '## Summary\n\nAdds d.\n' > "$t/desc-none.md"
+    printf '## Behaviours\n\n<!-- The behaviours this change must meet. -->\n\n## Evidence\n\nran it\n' > "$t/desc-empty.md"
+    : > "$t/comment.md"
+    local on oe og rn re rg
+    on=$(cd "$t/repo" && DESC="$t/desc-none.md" "${rd[@]}" run --pr 7 2>&1); rn=$?
+    cp "$t/comment.md" "$t/comment-refused.md"
+    oe=$(cd "$t/repo" && "${rd[@]}" run --no-post --description "$t/desc-empty.md" 2>&1); re=$?
+    og=$(cd "$t/repo" && "${rd[@]}" run --pr 7 2>&1); rg=$?
+    if [[ $rn -eq 5 && $re -eq 5 && $rg -eq 1 ]] \
+        && grep -q "not reviewed: the description has no Behaviours section, or leaves it empty" <<<"$on" \
+        && grep -q "Not reviewed: .*Give this pull request's description a Behaviours section" "$t/comment-refused.md" \
+        && grep -q "round 1/2: refused" <<<"$oe" && grep -q "round 1/2: findings" <<<"$og" \
+        && grep -q '"refused_because"' "$t/log-desc/runs.jsonl"; then
+        pass "review-round won't review a PR whose description lacks its behaviours (exit 5)"
+    else
+        fail "review-round needs behaviours ($rn $re $rg): $on / $oe / $og"; failed=1
+    fi
+
+    # Headings of any level, either spelling; a deeper heading stays inside the section;
+    # a model round needs no Behaviours section
+    if python3 - "$script" <<'PY2'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("rr", sys.argv[1])
+spec = importlib.util.spec_from_loader("rr", loader)
+rr = importlib.util.module_from_spec(spec)
+loader.exec_module(rr)
+assert rr.missing_from("# Behaviors\nB-1 x\n") == []
+assert rr.missing_from("## Behaviours\n### B-1\n## Next\n") == []
+assert rr.missing_from("## Behaviours\n## Next\nB-1 x\n") == ["Behaviours"]
+assert rr.missing_from("## Behaviours\n<!--\nfill in\n-->\n") == ["Behaviours"]
+assert rr.missing_from("Behaviours: B-1\n") == ["Behaviours"]
+PY2
+    then
+        pass "review-round finds the Behaviours section by heading, ignoring template comments"
+    else
+        fail "review-round Behaviours section parsing"; failed=1
+    fi
+    out=$(cd "$t/repo" && DESC="$t/desc-none.md" "${rd[@]/#REVIEW_ROUND_HOME=*/REVIEW_ROUND_HOME=$t/log-desc-model}" \
+        run --review model --pr 7 2>&1); rc=$?
+    if [[ $rc -ne 5 ]] && ! grep -q "not reviewed" <<<"$out"; then
+        pass "review-round reviews a model without a Behaviours section"
+    else
+        fail "review-round model round needs no behaviours (rc=$rc): $out"; failed=1
+    fi
+
     # Two runs at once take different rounds
     (cd "$t/repo" && "${rr[@]}" allow feat 2 --by person >/dev/null)
-    (cd "$t/repo" && SLOW=1 "${rr[@]}" run --no-post >"$t/p1" 2>&1) &
-    (cd "$t/repo" && SLOW=1 "${rr[@]}" run --no-post >"$t/p2" 2>&1) &
+    (cd "$t/repo" && SLOW=1 "${rr[@]}" run --description "$t/desc.md" --no-post >"$t/p1" 2>&1) &
+    (cd "$t/repo" && SLOW=1 "${rr[@]}" run --description "$t/desc.md" --no-post >"$t/p2" 2>&1) &
     wait
     # grep reads the files: piping cat into grep -q fails under pipefail when
     # grep exits on its match while cat is still writing (SIGPIPE).
@@ -627,14 +692,14 @@ FAKE
 
     printf '[{"severity":"low","summary":"r","scenario":"x"}]' > "$t/f.json"
     (cd "$t/repo" && "${rr[@]}" record --findings "$t/f.json" --reviewer sub >/dev/null 2>&1)
-    out=$(cd "$t/repo" && "${rr[@]}" run 2>&1); rc=$?
+    out=$(cd "$t/repo" && "${rr[@]}" run --description "$t/desc.md" 2>&1); rc=$?
     if [[ $rc -eq 3 ]] && grep -q refused <<<"$out"; then
         pass "review-round refuses a round past the limit"
     else
         fail "review-round limit (rc=$rc): $out"; failed=1
     fi
     (cd "$t/repo" && "${rr[@]}" allow feat 1 --by person >/dev/null)
-    out=$(cd "$t/repo" && "${rr[@]}" run 2>&1); rc=$?
+    out=$(cd "$t/repo" && "${rr[@]}" run --description "$t/desc.md" 2>&1); rc=$?
     if [[ $rc -eq 1 ]] && grep -q "round 8/8" <<<"$out"; then
         pass "review-round runs again once a person allows it"
     else
@@ -645,11 +710,11 @@ FAKE
     before=$("${rr[@]}" stats 2>&1)
     "${rr[@]}" rotate --force >/dev/null
     (cd "$t/repo" && "${rr[@]}" allow feat 1 --by person >/dev/null)
-    (cd "$t/repo" && "${rr[@]}" run >/dev/null 2>&1)
+    (cd "$t/repo" && "${rr[@]}" run --description "$t/desc.md" >/dev/null 2>&1)
     "${rr[@]}" rotate --force >/dev/null
     "${rr[@]}" rotate --keep 1 >/dev/null
     (cd "$t/repo" && "${rr[@]}" allow feat 1 --by person >/dev/null)
-    (cd "$t/repo" && "${rr[@]}" run >/dev/null 2>&1)
+    (cd "$t/repo" && "${rr[@]}" run --description "$t/desc.md" >/dev/null 2>&1)
     "${rr[@]}" rotate --force >/dev/null
     "${rr[@]}" rotate --keep 1 >/dev/null
     after=$("${rr[@]}" stats 2>&1)

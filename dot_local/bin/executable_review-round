@@ -4,6 +4,11 @@
 Each round:
   - reviews the branch's diff against its base with `claude -p`, or records findings
     from a review done elsewhere (`record`);
+  - reviews code only against the behaviours the pull request's description lists, in
+    its Behaviours section: a finding names the behaviour it fails, and nothing else is
+    reported (no new behaviour, no untargeted platform, no threat analysis). A code round
+    whose description lacks that section doesn't start: it exits 5, so the description
+    is updated first (`--description FILE` stands in for one, e.g. with no PR);
   - tags each finding with its origin, using git blame on the flagged line:
       pre-existing   the line is already on the base branch
       original       the line came from the branch's own build
@@ -28,10 +33,12 @@ A model round with a design or unclassed finding exits 4: a decision is needed. 
 prints those findings for the person in charge, and tells the agent to stop.
 
 Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused
-(over the limit), 4 a decision is needed.
+(over the limit), 4 a decision is needed, 5 refused (the pull request's description lacks
+what a review needs; update it and run again).
 
 Usage:
   review-round run    [--review code|model] [--base REF] [--pr N] [--agent NAME] [--method FILE] [--model M]
+                      [--description FILE]
   review-round record --findings FILE [--review code|model] [--base REF] [--pr N] [--agent NAME] [--reviewer NAME]
   review-round status [--all]
   review-round stats  [--repo NAME]
@@ -69,7 +76,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 HOME = Path(os.environ.get("REVIEW_ROUND_HOME", Path.home() / ".local/share/review-round"))
 RUNS = HOME / "runs.jsonl"
 FINDINGS = HOME / "findings.jsonl"
@@ -114,8 +121,13 @@ FINDINGS_SCHEMA = {
                         "description": "id of an earlier round's finding this is the same "
                         "defect as, or what an incomplete fix left (e.g. r2.1)",
                     },
+                    "behaviour": {
+                        "type": "string",
+                        "description": "the listed behaviour or rule this fails or misstates: "
+                        "its id (e.g. B-2, R-2.1), or a short quote of it",
+                    },
                 },
-                "required": ["severity", "kind", "summary", "scenario"],
+                "required": ["severity", "kind", "behaviour", "summary", "scenario"],
             },
         }
     },
@@ -130,18 +142,28 @@ MODEL_SCHEMA["properties"]["findings"]["items"]["properties"]["class"] = {
     "design: the model shows the mechanism fails a claim, or leaves a case undecided",
 }
 MODEL_SCHEMA["properties"]["findings"]["items"]["required"].append("class")
+# A model is reviewed against its own intent and sources, not a PR's behaviours
+del MODEL_SCHEMA["properties"]["findings"]["items"]["properties"]["behaviour"]
+MODEL_SCHEMA["properties"]["findings"]["items"]["required"].remove("behaviour")
 
 DEFAULT_METHOD = """\
-Review the diff for correctness and security bugs.
-- Read what the change is for first (commit messages, linked issue), then the diff.
+Review the diff against the behaviours the pull request lists, and nothing else.
+- Read the description's Behaviours section first, and the documents it links; then the
+  diff. Those behaviours are the whole reference: the change was analysed and agreed
+  against them.
+- Report only where the change fails a listed behaviour or rule, or where its own text
+  (docs, names, messages, tests) misstates one. Name it in the behaviour field.
+- Report nothing else. No new or changed behaviour, however useful; no platform or
+  environment the behaviours don't name; no threat analysis, abuse cases or security
+  weaknesses, which other controls cover.
 - For each finding, state a concrete failure: which input or state gives which wrong result.
 - Re-read the line in the file before reporting it; give the file path relative to the
   repository root and the line in the current file.
-- Kind: bug = some input or state gives a wrong result: a crash, a hang, a wrong answer,
-  lost data or input, a leak, or a security hole, however unlikely the input;
-  polish = nothing behaves wrongly: wording, naming, docs, a weak test, style.
+- Kind: bug = some input or state gives a result a listed behaviour rules out: a crash,
+  a hang, a wrong answer, lost data or input, a leak, however unlikely the input;
+  polish = nothing behaves wrongly: the change's text misstates a listed behaviour.
 - Severity is how much harm, not whether it is a bug: high = wrong result, broken feature,
-  lost data or input, or a security hole; medium = confusing or partial breakage;
+  or lost data or input; medium = confusing or partial breakage;
   low = rare or small harm, or polish. An unlikely bug is a low bug, not polish.
 - Merge findings that share one cause. Name the fix.
 - Say where each defect came from: pre-existing (already on the base branch), original
@@ -509,7 +531,7 @@ def snapshot(root: str):
 
 
 def review(info: dict, rnd: int, method: str, model: str | None,
-           kind: str = "code") -> tuple[list[dict], dict]:
+           kind: str = "code", description: str = "") -> tuple[list[dict], dict]:
     schema = MODEL_SCHEMA if kind == "model" else FINDINGS_SCHEMA
     span = f"{info['merge_base']}..HEAD"
     log = git("log", "--format=%h %s%n%b", span)
@@ -522,7 +544,18 @@ def review(info: dict, rnd: int, method: str, model: str | None,
         + (f" {f['class']}" if f.get("class") else "") + "] "
         f"{f.get('file') or '-'}: {f.get('summary', '')}"
         for f in earlier_findings(info, kind)) or "(none)"
+    described = ""
+    if kind == "code":
+        described = f"""
+## The pull request's description
+Review against its Behaviours section, and the documents that section links. Report only
+where the change fails a behaviour listed there, or its own text misstates one, and name
+that behaviour in each finding. Report nothing that no listed behaviour asks for.
+
+{description.strip()}
+"""
     prompt = f"""{method}
+{described}
 
 ## This round
 - Repository: {info["repo"]}. Your working folder holds its tracked files at HEAD;
@@ -640,6 +673,8 @@ def summary_line(run: dict) -> str:
         tail += f"; {run['repeats']} repeat earlier findings"
     if run.get("disagree"):
         tail += f"; reviewer disagrees on {run['disagree']} origins"
+    if run.get("refused_because"):
+        tail += f"; not reviewed: {run['refused_because']}"
     return (
         f"review-round: {run['repo']} {run['branch']} round {run['round']}/{run['allowed']}: "
         f"{run['result']} — {sev}{tail}"
@@ -651,11 +686,17 @@ def comment_body(run: dict, rows: list[dict]) -> str:
     lines = [f"**review-round** · {summary_line(run).split(': ', 1)[1]}"]
     if run.get("error"):
         lines += ["", f"Error: {run['error'][:300]}"]
+    if run.get("refused_because"):
+        lines += ["", f"Not reviewed: {run['refused_because']}. Give this pull request's "
+                  "description a Behaviours section, listing the behaviours the change must "
+                  "meet, then run again."]
     model = run.get("review") == "model"
     if rows:
         head = "| id | severity | kind |" + (" class |" if model else "")
-        lines += ["", head + " origin | repeat of | where | finding |",
-                  "|---|---|---|" + ("---|" if model else "") + "---|---|---|---|"]
+        lines += ["", head + " origin | repeat of | where |" + ("" if model else " behaviour |")
+                  + " finding |",
+                  "|---|---|---|" + ("---|" if model else "") + "---|---|---|"
+                  + ("" if model else "---|") + "---|"]
         for r in rows:
             tag = f"fix (round {r['fix_round']})" if r["origin"] == "fix" else r["origin"]
             if r.get("claimed_origin") and r["claimed_origin"] != r["origin"]:
@@ -663,9 +704,10 @@ def comment_body(run: dict, rows: list[dict]) -> str:
             where = f"`{where_of(r)}`" if r.get("file") else "-"
             text = " ".join(str(r.get("summary", "")).split()).replace("|", "\\|")
             cls = f" {r.get('class') or ''} |" if model else ""
+            beh = "" if model else " " + " ".join(str(r.get("behaviour") or "").split()).replace("|", "\\|")[:80] + " |"
             lines.append(f"| {r.get('id', '')} | {r['severity']} | {r.get('kind', 'bug')} |{cls} {tag}"
                          f" | {r.get('repeat_of') or ''}"
-                         f" | {where} | {text[:300]} |")
+                         f" | {where} |{beh} {text[:300]} |")
     bits = [f"run `{run['run_id']}`", f"head `{run['head'][:7]}`", f"by {run.get('agent')}"]
     if run.get("reviewer"):
         bits.append(f"reviewer {run['reviewer']}" + (f" ({run['method']})" if run.get("method") else ""))
@@ -710,6 +752,55 @@ def find_pr(repo: str, branch: str, base: str) -> tuple[int | None, str | None]:
                   "review against its base with --base, or name it with --pr")
 
 
+# What a code review needs from the pull request's description: each heading, with
+# something under it besides template comments.
+NEEDED_SECTIONS = {
+    "Behaviours": re.compile(r"behaviou?rs", re.IGNORECASE),
+}
+HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+
+
+def section(text: str, name: re.Pattern) -> str | None:
+    """The text under the first heading `name` matches, up to the next heading of the
+    same or a higher level, with HTML comments removed; None when there is no heading."""
+    lines = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).splitlines()
+    for i, line in enumerate(lines):
+        m = HEADING.match(line)
+        if m and name.fullmatch(m.group(2)):
+            level, body = len(m.group(1)), []
+            for nxt in lines[i + 1:]:
+                h = HEADING.match(nxt)
+                if h and len(h.group(1)) <= level:
+                    break
+                body.append(nxt)
+            return "\n".join(body).strip()
+    return None
+
+
+def missing_from(description: str) -> list[str]:
+    """The sections a review needs that the description lacks, or leaves empty."""
+    return [label for label, pat in NEEDED_SECTIONS.items() if not section(description, pat)]
+
+
+def pr_description(repo: str, pr: int) -> tuple[str | None, str | None]:
+    """The pull request's description, or why gh could not give it."""
+    try:
+        res = subprocess.run(
+            [os.environ.get("REVIEW_ROUND_GH", "gh"), "pr", "view", str(pr), "--repo", repo,
+             "--json", "body"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, f"could not ask gh for PR {pr}'s description: {e}"[:300]
+    if res.returncode != 0:
+        return None, f"could not ask gh for PR {pr}'s description: {res.stderr.strip()}"[:300]
+    try:
+        body = json.loads(res.stdout)["body"]
+    except (ValueError, TypeError, KeyError) as e:
+        return None, f"gh's answer for PR {pr} had no description: {e}"[:300]
+    return str(body or ""), None
+
+
 def post(args, run: dict, rows: list[dict]) -> None:
     """Comment on the pull request, given with --pr or found from the branch; the run
     records the outcome."""
@@ -738,12 +829,28 @@ def post(args, run: dict, rows: list[dict]) -> None:
 
 def do_round(args, findings_in: list[dict] | None, meta: dict) -> int:
     info = branch_info(args.base)
+    review_kind = getattr(args, "review", None) or "code"
+    # A code round reviews against the description's behaviours, so it reads them first
+    needs_description = findings_in is None and review_kind == "code"
+    given_description = getattr(args, "description", None)
     # Found from the branch unless given, so every round posts by default. Asked before
     # the lock: a call of up to a minute must not hold every other round and `allow`.
-    if args.pr is not None or getattr(args, "no_post", False) or not info["on_github"]:
+    if args.pr is not None or not info["on_github"] or (
+            getattr(args, "no_post", False) and not (needs_description and not given_description)):
         pr, pr_error = args.pr, None
     else:
         pr, pr_error = find_pr(info["repo"], info["branch"], info["base"])
+    description, why_none = None, None
+    if needs_description:
+        if given_description:
+            try:
+                description = Path(given_description).read_text()
+            except OSError as e:
+                die(f"--description: {e}")
+        elif pr:
+            description, why_none = pr_description(info["repo"], pr)
+        else:
+            why_none = pr_error or "no pull request to read the description from"
     lock = locked()
     lock.__enter__()  # held until this round's number is reserved, or the run is refused
     rotate()
@@ -768,7 +875,7 @@ def do_round(args, findings_in: list[dict] | None, meta: dict) -> int:
         "head": info["head"],
         "round": rnd,
         "allowed": limit,
-        "review": getattr(args, "review", None) or "code",
+        "review": review_kind,
     }
     if pr_error:
         run["post_error"] = pr_error
@@ -787,13 +894,32 @@ def do_round(args, findings_in: list[dict] | None, meta: dict) -> int:
             file=sys.stderr,
         )
         return 3
+    if needs_description:
+        lacks = missing_from(description) if description is not None else []
+        if description is None or lacks:
+            # Not reviewed, so no round is used: the description is fixed first
+            reason = (f"the description has no {' or '.join(lacks)} section, or leaves it empty"
+                      if lacks else f"no description to review against ({why_none})")
+            run.update(result="refused", refused_because=reason, ended=now(),
+                       counts=counts([]), fix_rounds=[])
+            append(RUNS, [run])
+            lock.__exit__(None, None, None)
+            post(args, run, [])
+            if run.get("posted") or run.get("post_error"):
+                with locked():
+                    append(RUNS, [run])
+            print(summary_line(run))
+            print(f"review-round: not reviewed: {reason}. Update the pull request's description "
+                  "(or give --description FILE), then run again.", file=sys.stderr)
+            return 5
     append(RUNS, [{**run, "result": "running"}])
     lock.__exit__(None, None, None)
     start = time.monotonic()
     try:
         if findings_in is None:
             method, method_src = find_method(info, getattr(args, "method", None), run["review"])
-            findings_in, extra = review(info, rnd, method, getattr(args, "model", None), run["review"])
+            findings_in, extra = review(info, rnd, method, getattr(args, "model", None), run["review"],
+                                        description or "")
             meta = {**meta, **extra, "method": method_src}
         rows = []
         for f in findings_in:
@@ -815,6 +941,7 @@ def do_round(args, findings_in: list[dict] | None, meta: dict) -> int:
                     "raw_severity": raw_sev if raw_sev != sev else None,
                     # an unclassified finding is a bug until someone says otherwise
                     "kind": "polish" if str(f.get("kind", "")).strip().lower() == "polish" else "bug",
+                    "behaviour": f.get("behaviour") or None,
                     "file": f.get("file"),
                     "line": line,
                     "origin": origin,
@@ -871,7 +998,8 @@ def do_round(args, findings_in: list[dict] | None, meta: dict) -> int:
             tag += f" [reviewer: {r['claimed_origin']}]"
         again = f" (repeat of {r['repeat_of']})" if r.get("repeat_of") else ""
         cls = f"{r['class']:<7}" if r.get("class") else ""
-        print(f"  {r['id']:<6} {r['severity']:<6} {r['kind']:<6} {cls}{tag:<16} {where}  {r['summary']}{again}")
+        beh = f"[{r['behaviour']}] " if r.get("behaviour") else ""
+        print(f"  {r['id']:<6} {r['severity']:<6} {r['kind']:<6} {cls}{tag:<16} {where}  {beh}{r['summary']}{again}")
     print(summary_line(run))
     if run.get("posted"):
         print(f"review-round: posted {run['posted']}")
@@ -1027,6 +1155,8 @@ def main() -> int:
     r.add_argument("--method", help="review method file (default: the pr-review skill, or "
                    "review-model with --review model)")
     r.add_argument("--model")
+    r.add_argument("--description", help="a file standing in for the pull request's description "
+                   "(a code round reads its Behaviours section), e.g. when there is no PR")
     r.set_defaults(func=cmd_run)
 
     rec = sub.add_parser("record", help="record findings from a review done elsewhere")

@@ -8,12 +8,13 @@ Runs one review round on a branch, of its code or of a model, and keeps a record
 - Without a record, nobody can tell how often that happens, or how many rounds an agent ran.
 - Every run leaves a line in a log, so a person can see what ran, on what, and what it found.
 - After a set number of rounds on one branch, it stops until a person allows more.
+- A code round reviews against the behaviours the pull request lists, and nothing else.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `review-round run [--review code\|model] [--pr N]` | Reviews this branch's diff against its base with `claude -p`; `--review model` reviews a model |
+| `review-round run [--review code\|model] [--pr N] [--description FILE]` | Reviews this branch's diff against its base with `claude -p`; `--review model` reviews a model |
 | `review-round record --findings FILE [--review code\|model] [--round N]` | Records findings from a review done elsewhere, such as a subagent |
 | `review-round status [--all]` | Rounds per branch, newest first, with the last round's findings |
 | `review-round stats [--repo owner/name]` | Running totals by severity and origin |
@@ -22,6 +23,23 @@ Runs one review round on a branch, of its code or of a model, and keeps a record
 
 `run` and `record` work in the current git checkout.
 Both print each finding and a one-line summary; agents relay that line to the person in charge.
+
+## The behaviours a code round reviews against
+
+- A code round reviews the change against the behaviours its pull request lists, in a `Behaviours` section of the description.
+- The reviewer gets the whole description, and reads the documents the section links.
+- It reports only where the change fails a listed behaviour or rule, or its own text misstates one. Each finding names that behaviour (`B-2`, `R-2.1`, or a short quote), shown in the comment's `behaviour` column.
+- It reports nothing else: no new or changed behaviour, no platform or environment the behaviours don't name, and no threat analysis. Security is covered by other controls.
+
+### A description without its behaviours is not reviewed
+
+- Before a code round starts, it checks the description has what a review needs: a `Behaviours` heading, of any level, with text under it besides template comments.
+- Without it, the round doesn't start. It exits 5, comments on the pull request that the description needs updating, and logs the run as `refused` with `refused_because`.
+- A refusal uses up no round. Update the description, then run again.
+- The description comes from `gh pr view`. `--description FILE` stands in for it, for example when there is no pull request.
+- A model round and `record` need no Behaviours section: a model is reviewed against its own intent and sources.
+
+Why: a reviewer with no written behaviours judged the change against what it expected. It asked for behaviour nobody agreed, for platforms the repository doesn't target, and for threats other controls already cover.
 
 ## The pull request comment
 
@@ -35,19 +53,19 @@ It asks `gh pr list --repo <origin's repo> --head <branch> --state open`; `--pr 
 The comment holds:
 
 - the summary line;
-- one table row per finding: severity, kind, origin, file and line, summary;
+- one table row per finding: severity, kind, origin, file and line, the behaviour it names (code rounds), summary;
 - the run id, head commit, agent, reviewer, time and cost.
 
 The comment's address goes in the run's log line (`posted`), or the failure (`post_error`).
 `--no-post` skips the comment.
 
-Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused (over the limit), 4 a decision is needed (a model round's design or unclassed finding).
+Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused (over the limit), 4 a decision is needed (a model round's design or unclassed finding), 5 refused (the description lacks what a review needs).
 
 ## Bugs and polish
 
 - Each finding has a kind as well as a severity.
-- **bug**: some input or state gives a wrong result — a crash, a hang, a wrong answer, lost data, a leak, a security hole.
-- **polish**: nothing behaves wrongly — wording, naming, docs, a weak test, style.
+- **bug**: some input or state gives a result a listed behaviour rules out — a crash, a hang, a wrong answer, lost data, a leak.
+- **polish**: nothing behaves wrongly, but the change's text misstates a listed behaviour — wording, naming, docs, a test.
 - Severity says how much harm; kind says whether there is any. An unlikely bug is a low bug, not polish.
 - A round is `clean` only when it has no bugs and no high or medium findings.
 - The summary line counts the bugs: `clean — 0 high, 0 medium, 1 low` is polish only.
