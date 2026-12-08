@@ -123,7 +123,7 @@ The summary says how many origins the two disagree on.
 
 ## The limit
 
-- A branch may run `REVIEW_ROUND_LIMIT` rounds (default 3).
+- A branch may run `REVIEW_ROUND_LIMIT` rounds (default 5).
 - Only rounds that reviewed count; a refusal or an error uses none up.
 - The next round is the highest round recorded plus one, so imported rounds count.
 - `record --round N` can't use a number already recorded.
@@ -172,7 +172,7 @@ In `~/.local/share/review-round/` (`REVIEW_ROUND_HOME`):
 |---|---|
 | `REVIEW_ROUND_HOME` | `~/.local/share/review-round` |
 | `REVIEW_ROUND_CLAUDE` | `claude` |
-| `REVIEW_ROUND_LIMIT` | `3` |
+| `REVIEW_ROUND_LIMIT` | `5` |
 | `REVIEW_ROUND_AGENT` | `$USER@host` |
 | `REVIEW_ROUND_MAX_MB` | `5` |
 | `REVIEW_ROUND_GH` | `gh` |
