@@ -21,7 +21,7 @@ Each round:
     finding, in a comment on the branch's open pull request (found with gh, or given with
     --pr; --no-post to skip).
 
-After a set number of rounds on one branch (default 3) it stops until a person
+After a set number of rounds on one branch (default 5) it stops until a person
 allows more with `review-round allow`, so no agent loops unseen.
 
 A model round with a design or unclassed finding exits 4: a decision is needed. It
@@ -44,7 +44,7 @@ e.g. "fix(app): review round 2 - ...", so later rounds can tell what a fix intro
 Environment:
   REVIEW_ROUND_HOME    log folder (default ~/.local/share/review-round)
   REVIEW_ROUND_CLAUDE  the claude command (default claude)
-  REVIEW_ROUND_LIMIT   rounds allowed per branch before asking (default 3)
+  REVIEW_ROUND_LIMIT   rounds allowed per branch before asking (default 5)
   REVIEW_ROUND_AGENT   who is running it (default $USER@host)
   REVIEW_ROUND_MAX_MB  rotate a log once it passes this size (default 5)
   REVIEW_ROUND_GH      the gh command, for PR comments (default gh)
@@ -77,7 +77,7 @@ ALLOWS = HOME / "allows.jsonl"
 CARRIED = HOME / "carried.json"  # totals of archives pruned by rotate --keep
 ARCHIVE = HOME / "archive"
 LOCK = HOME / ".lock"
-LIMIT = int(os.environ.get("REVIEW_ROUND_LIMIT", "3"))
+LIMIT = int(os.environ.get("REVIEW_ROUND_LIMIT", "5"))
 MAX_BYTES = float(os.environ.get("REVIEW_ROUND_MAX_MB", "5")) * 1024 * 1024
 SEVERITIES = ("high", "medium", "low")
 KINDS = ("bug", "polish")

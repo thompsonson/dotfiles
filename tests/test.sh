@@ -427,7 +427,7 @@ FAKE
     : > "$t/comment.md"
     out=$(cd "$t/repo" && env REVIEW_ROUND_HOME="$t/log-find" REVIEW_ROUND_CLAUDE="$t/claude" \
         REVIEW_ROUND_GH="$t/gh-find" REVIEW_ROUND_AGENT=smoke python3 -B "$script" run 2>&1); rc=$?
-    if [[ $rc -eq 1 ]] && grep -q "round 1/3" "$t/comment.md" \
+    if [[ $rc -eq 1 ]] && grep -q "round 1/5" "$t/comment.md" \
         && tail -1 "$t/log-find/runs.jsonl" | grep -q '"pr": 7' \
         && tail -1 "$t/log-find/runs.jsonl" | grep -q 'issuecomment-2' \
         && grep -qx -- --repo "$t/gh-find-args" && grep -qx feat "$t/gh-find-args" \
