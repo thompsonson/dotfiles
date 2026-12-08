@@ -48,5 +48,7 @@
   "feedbackDrafts": "off",
   "autoCompactEnabled": true,
   "remoteControlAtStartup": true,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "inputNeededNotifEnabled": false,
+  "switchModelsOnFlag": false
 }
