@@ -154,7 +154,7 @@ In `~/.local/share/review-round/` (`REVIEW_ROUND_HOME`):
 |---|---|
 | `REVIEW_ROUND_HOME` | `~/.local/share/review-round` |
 | `REVIEW_ROUND_CLAUDE` | `claude` |
-| `REVIEW_ROUND_LIMIT` | `3` |
+| `REVIEW_ROUND_LIMIT` | `5` |
 | `REVIEW_ROUND_AGENT` | `$USER@host` |
 | `REVIEW_ROUND_MAX_MB` | `5` |
 | `REVIEW_ROUND_GH` | `gh` |
