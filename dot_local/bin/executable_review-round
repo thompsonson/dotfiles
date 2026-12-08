@@ -752,10 +752,10 @@ def find_pr(repo: str, branch: str, base: str) -> tuple[int | None, str | None]:
                   "review against its base with --base, or name it with --pr")
 
 
-# What a code review needs from the pull request's description: each heading, with
-# something under it besides template comments.
+# What a code review needs from the pull request's description: each `#` heading, its
+# title starting with the word, with something under it besides template comments.
 NEEDED_SECTIONS = {
-    "Behaviours": re.compile(r"behaviou?rs", re.IGNORECASE),
+    "Behaviours": re.compile(r"behaviou?rs\b.*", re.IGNORECASE),
 }
 HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")

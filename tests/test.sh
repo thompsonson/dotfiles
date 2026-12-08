@@ -664,6 +664,8 @@ spec = importlib.util.spec_from_loader("rr", loader)
 rr = importlib.util.module_from_spec(spec)
 loader.exec_module(rr)
 assert rr.missing_from("# Behaviors\nB-1 x\n") == []
+assert rr.missing_from("## Behaviours (B-1 to B-3)\nB-1 x\n") == []
+assert rr.missing_from("## Behavioural notes\nx\n") == ["Behaviours"]
 assert rr.missing_from("## Behaviours\n### B-1\n## Next\n") == []
 assert rr.missing_from("## Behaviours\n## Next\nB-1 x\n") == ["Behaviours"]
 assert rr.missing_from("## Behaviours\n<!--\nfill in\n-->\n") == ["Behaviours"]

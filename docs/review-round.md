@@ -33,7 +33,7 @@ Both print each finding and a one-line summary; agents relay that line to the pe
 
 ### A description without its behaviours is not reviewed
 
-- Before a code round starts, it checks the description has what a review needs: a `Behaviours` heading, of any level, with text under it besides template comments.
+- Before a code round starts, it checks the description has what a review needs: a `#` heading of any level whose title starts with `Behaviours` (or `Behaviors`), such as `## Behaviours (B-1 to B-3)`, with text under it besides template comments. An underlined (setext) heading doesn't count.
 - Without it, the round doesn't start. It exits 5, comments on the pull request that the description needs updating, and logs the run as `refused` with `refused_because`.
 - A refusal uses up no round. Update the description, then run again.
 - The description comes from `gh pr view`. `--description FILE` stands in for it, for example when there is no pull request.
