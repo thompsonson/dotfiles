@@ -4,6 +4,8 @@ Documentation=file://%h/.local/share/chezmoi/docs/claude-tmp-clean.md
 
 [Service]
 Type=oneshot
-ExecStart=%h/.local/bin/claude-tmp-clean --delete
+# Through zsh, which reads ~/.zshenv, so the timer cleans the root the
+# sessions use: CLAUDE_CODE_TMPDIR as .zshenv sets it.
+ExecStart=/usr/bin/env zsh -c 'exec %h/.local/bin/claude-tmp-clean --delete'
 Nice=10
 IOSchedulingClass=idle

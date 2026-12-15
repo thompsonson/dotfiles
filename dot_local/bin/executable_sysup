@@ -515,7 +515,18 @@ clean_docker() {
 clean_claude_tmp() {
   if ! has claude-tmp-clean; then return; fi
   info "  Idle Claude Code session folders..."
-  claude-tmp-clean --delete 2>&1 | tail -3 | sed 's/^/    /'
+  # One summary per root: /tmp/claude-<uid> and, where it moved, its new root.
+  # A failure is shown whole and does not stop the rest of `sysup clean` (r2.1, r2.2).
+  local out rc=0
+  out=$(claude-tmp-clean --delete 2>&1) || rc=$?
+  # On success, everything but the per-folder rows, so warnings show (r3.2);
+  # on failure, all of it (r3.1).
+  if [ "$rc" -eq 0 ]; then
+    grep -vE '^(keep|idle|removed?|deleted?) |^$' <<<"$out" | sed 's/^/    /' || true
+  else
+    printf '%s\n' "$out" | sed 's/^/    /'
+    warn "    claude-tmp-clean failed (exit $rc); the rest of clean goes on"
+  fi
 }
 
 clean_go() {

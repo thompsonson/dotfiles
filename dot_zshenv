@@ -13,3 +13,11 @@ skip_global_compinit=1
 # Cap gitstatusd worker threads (p10k spawns one daemon per interactive shell).
 # Default is 2*ncpu (=32 here); 8 is plenty for prompt git status.
 export GITSTATUS_NUM_THREADS=8
+
+# Claude Code session temp folders on disk, not in RAM. Where /tmp is tmpfs,
+# scratchpads and Cargo builds there fill RAM and then swap (machine-computer#37).
+# Claude Code appends claude-<uid>/; claude-tmp-clean reads the same variable.
+if [ -z "${CLAUDE_CODE_TMPDIR:-}" ] && [ "$(stat -f -c %T /tmp 2>/dev/null)" = tmpfs ]; then
+  export CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp"
+  [ -d "$CLAUDE_CODE_TMPDIR" ] || mkdir -p -m 700 "$CLAUDE_CODE_TMPDIR"
+fi
