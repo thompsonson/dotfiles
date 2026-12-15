@@ -2,7 +2,8 @@
 # ============================================================================
 # claude-tmp-clean - Remove idle Claude Code session temp folders
 # ============================================================================
-# Claude Code gives each session a folder under /tmp/claude-<uid>/<project>/,
+# Claude Code gives each session a folder under $CLAUDE_CODE_TMPDIR/claude-<uid>/
+# <project>/ (CLAUDE_CODE_TMPDIR defaults to /tmp),
 # holding its scratchpad and task output. Nothing removes them, and test
 # builds inside them can reach many gigabytes.
 #
@@ -23,14 +24,22 @@
 #   claude-tmp-clean --delete     Remove it
 #
 # Environment (for tests):
-#   CLAUDE_TMP_ROOT       default /tmp/claude-<uid>
+#   CLAUDE_TMP_ROOT       default ${CLAUDE_CODE_TMPDIR}/claude-<uid>; CLAUDE_CODE_TMPDIR
+#                         defaults to ~/.cache/claude-tmp where /tmp is tmpfs, else /tmp
 #   CLAUDE_PROJECTS_DIR   default ~/.claude/projects
+#   CLAUDE_TMP_LEGACY_ROOT  default /tmp/claude-<uid>; also cleaned when the
+#                         root has moved and CLAUDE_TMP_ROOT is unset
 # ============================================================================
 
 set -euo pipefail
 
-VERSION="1.1.0"
-ROOT="${CLAUDE_TMP_ROOT:-/tmp/claude-$(id -u)}"
+VERSION="1.2.0"
+# The same rule as .zshenv, so the systemd timer, which does not read .zshenv,
+# cleans where the sessions write: ~/.cache/claude-tmp when /tmp is tmpfs.
+if [ -z "${CLAUDE_CODE_TMPDIR:-}" ] && [ "$(stat -f -c %T /tmp 2>/dev/null)" = tmpfs ]; then
+  CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp"
+fi
+ROOT="${CLAUDE_TMP_ROOT:-${CLAUDE_CODE_TMPDIR:-/tmp}/claude-$(id -u)}"
 PROJECTS="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
 DAYS=7
 BUILD_DAYS=1
@@ -66,6 +75,7 @@ Sessions: $PROJECTS
 EOF
 }
 
+ARGS=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
     --delete) DELETE=true ;;
@@ -93,6 +103,21 @@ esac
 if [ ! -d /proc/self/fd ]; then
   echo "claude-tmp-clean: needs Linux /proc to tell which folders are in use; nothing done"
   exit 0
+fi
+
+# Folders written before CLAUDE_CODE_TMPDIR moved still sit under /tmp, and
+# on a tmpfs /tmp they are the ones holding RAM. Clean that root too, by
+# running this script on it, unless the caller named a root.
+LEGACY="${CLAUDE_TMP_LEGACY_ROOT:-/tmp/claude-$(id -u)}"
+LEGACY_RC=0
+if [ -z "${CLAUDE_TMP_ROOT:-}" ] && [ -d "$LEGACY" ] &&
+   [ "$(realpath -m -- "$ROOT")" != "$(realpath -m -- "$LEGACY")" ]; then
+  SELF=$(realpath -- "${BASH_SOURCE[0]}")
+  CLAUDE_TMP_ROOT="$LEGACY" bash "$SELF" ${ARGS[@]+"${ARGS[@]}"} || LEGACY_RC=$?
+  [ "$LEGACY_RC" -eq 0 ] || echo "claude-tmp-clean: cleaning $LEGACY failed ($LEGACY_RC)" >&2
+  # The run on $LEGACY failing fails this run too, at whatever point it exits.
+  trap '[ "$LEGACY_RC" -eq 0 ] || exit "$LEGACY_RC"' EXIT
+  echo
 fi
 
 if [ ! -d "$ROOT" ]; then

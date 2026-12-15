@@ -985,6 +985,24 @@ smoke_claude_tmp_clean() {
         pass "claude-tmp-clean rejects a bad --build-days"
     fi
 
+    # The root moved (CLAUDE_CODE_TMPDIR): the old root is cleaned too, once,
+    # even when the new root is reached through a symlink.
+    local moved="$t/moved" legacy="$t/legacy"
+    mkdir -p "$moved/claude-$(id -u)/$p" "$legacy/$p/$idle/scratchpad"
+    ln -s "$legacy" "$t/legacy-link"
+    if env -u CLAUDE_TMP_ROOT CLAUDE_CODE_TMPDIR="$moved" CLAUDE_TMP_LEGACY_ROOT="$legacy" \
+           CLAUDE_PROJECTS_DIR="$projects" bash "$script" --delete >/dev/null 2>&1 &&
+       [[ ! -e "$legacy/$p/$idle" ]]; then
+        pass "claude-tmp-clean also cleans the old root after the root moved"
+    else
+        fail "claude-tmp-clean left the old root after the root moved"; failed=1
+    fi
+    local same
+    same=$(env -u CLAUDE_TMP_ROOT CLAUDE_CODE_TMPDIR="$moved/" CLAUDE_TMP_LEGACY_ROOT="$t/legacy-link/../moved/claude-$(id -u)" \
+           CLAUDE_PROJECTS_DIR="$projects" bash "$script" 2>&1 | grep -c '^Kept' || true)
+    if [[ "$same" == 1 ]]; then pass "claude-tmp-clean cleans one root once when both paths name it"
+    else fail "claude-tmp-clean cleaned one root $same times"; failed=1; fi
+
     pkill -P "$run_pid" 2>/dev/null || true   # its sleep
     pkill -P "$tab_pid" 2>/dev/null || true   # its sleep
     kill "$busy_pid" "$agent_pid" "$orphan_pid" "$build_pid" "$run_pid" "$tab_pid" 2>/dev/null || true
