@@ -27,6 +27,8 @@
 #   CLAUDE_TMP_ROOT       default ${CLAUDE_CODE_TMPDIR}/claude-<uid>; CLAUDE_CODE_TMPDIR
 #                         defaults to ~/.cache/claude-tmp where /tmp is tmpfs, else /tmp
 #   CLAUDE_PROJECTS_DIR   default ~/.claude/projects
+#   CLAUDE_TMP_LEGACY_ROOT  default /tmp/claude-<uid>; also cleaned when the
+#                         root has moved and CLAUDE_TMP_ROOT is unset
 # ============================================================================
 
 set -euo pipefail
@@ -106,9 +108,15 @@ fi
 # Folders written before CLAUDE_CODE_TMPDIR moved still sit under /tmp, and
 # on a tmpfs /tmp they are the ones holding RAM. Clean that root too, by
 # running this script on it, unless the caller named a root.
-LEGACY="/tmp/claude-$(id -u)"
-if [ -z "${CLAUDE_TMP_ROOT:-}" ] && [ "$ROOT" != "$LEGACY" ] && [ -d "$LEGACY" ]; then
-  CLAUDE_TMP_ROOT="$LEGACY" "$0" ${ARGS[@]+"${ARGS[@]}"} || true
+LEGACY="${CLAUDE_TMP_LEGACY_ROOT:-/tmp/claude-$(id -u)}"
+LEGACY_RC=0
+if [ -z "${CLAUDE_TMP_ROOT:-}" ] && [ -d "$LEGACY" ] &&
+   [ "$(realpath -m -- "$ROOT")" != "$(realpath -m -- "$LEGACY")" ]; then
+  SELF=$(realpath -- "${BASH_SOURCE[0]}")
+  CLAUDE_TMP_ROOT="$LEGACY" bash "$SELF" ${ARGS[@]+"${ARGS[@]}"} || LEGACY_RC=$?
+  [ "$LEGACY_RC" -eq 0 ] || echo "claude-tmp-clean: cleaning $LEGACY failed ($LEGACY_RC)" >&2
+  # The run on $LEGACY failing fails this run too, at whatever point it exits.
+  trap '[ "$LEGACY_RC" -eq 0 ] || exit "$LEGACY_RC"' EXIT
   echo
 fi
 
