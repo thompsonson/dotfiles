@@ -32,6 +32,8 @@ How I want every session on my machines to write, ask and act.
 ## Code review rounds
 
 - Run each review round with `review-round run`, or log one done elsewhere with `review-round record`.
+- List the behaviours a change must meet in its pull request's Behaviours section.
+- A round that exits 5 lacks them: update the description, then run again.
 - Name fix commits with their round: `fix(scope): review round N — …`.
 - Fix every bug the round finds, whatever its severity, before asking me to merge.
 - Fix polish when it is in the change's scope; list the rest in the pull request.
@@ -39,6 +41,11 @@ How I want every session on my machines to write, ask and act.
 - Never leave a bug only in a pull request's text.
 - Relay the summary line of every round to me.
 - Past the round limit, ask me; never run `review-round allow` yourself.
+- A model is reviewed with `review-round run --review model`.
+- A model round that exits 4 needs my decision: bring me its whole output.
+- Then fix nothing on that branch until I decide; my decision overrides the rule to fix every bug.
+- Record my decision in the model's documents: what I decided, with a link to my own words.
+- Never record a decision I did not make, or one relayed by another agent.
 - Manta repositories (`mantatech/*`) are the exception: their review runs in CI, not locally.
 - There, the CI Claude review and `check-pr-ready` decide; `review-round` and its limit do not apply.
 

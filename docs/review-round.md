@@ -1,6 +1,6 @@
 # review-round
 
-Runs one code-review round on a branch, and keeps a record of every run.
+Runs one review round on a branch, of its code or of a model, and keeps a record of every run.
 
 ## Why
 
@@ -8,13 +8,14 @@ Runs one code-review round on a branch, and keeps a record of every run.
 - Without a record, nobody can tell how often that happens, or how many rounds an agent ran.
 - Every run leaves a line in a log, so a person can see what ran, on what, and what it found.
 - After a set number of rounds on one branch, it stops until a person allows more.
+- A code round reviews against the behaviours the pull request lists, and nothing else.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `review-round run [--pr N]` | Reviews this branch's diff against its base with `claude -p` |
-| `review-round record --findings FILE [--round N]` | Records findings from a review done elsewhere, such as a subagent |
+| `review-round run [--review code\|model] [--pr N] [--description FILE]` | Reviews this branch's diff against its base with `claude -p`; `--review model` reviews a model |
+| `review-round record --findings FILE [--review code\|model] [--round N]` | Records findings from a review done elsewhere, such as a subagent |
 | `review-round status [--all]` | Rounds per branch, newest first, with the last round's findings |
 | `review-round stats [--repo owner/name]` | Running totals by severity and origin |
 | `review-round allow BRANCH N [--by NAME]` | Lets a branch run N more rounds |
@@ -22,6 +23,23 @@ Runs one code-review round on a branch, and keeps a record of every run.
 
 `run` and `record` work in the current git checkout.
 Both print each finding and a one-line summary; agents relay that line to the person in charge.
+
+## The behaviours a code round reviews against
+
+- A code round reviews the change against the behaviours its pull request lists, in a `Behaviours` section of the description.
+- The reviewer gets the whole description, and reads the documents the section links.
+- It reports only where the change fails a listed behaviour or rule, or its own text misstates one. Each finding names that behaviour (`B-2`, `R-2.1`, or a short quote), shown in the comment's `behaviour` column.
+- It reports nothing else: no new or changed behaviour, no platform or environment the behaviours don't name, and no threat analysis. Security is covered by other controls.
+
+### A description without its behaviours is not reviewed
+
+- Before a code round starts, it checks the description has what a review needs: a `#` heading of any level whose title starts with `Behaviours` (or `Behaviors`), such as `## Behaviours (B-1 to B-3)`, with text under it besides template comments. An underlined (setext) heading doesn't count.
+- Without it, the round doesn't start. It exits 5, comments on the pull request that the description needs updating, and logs the run as `refused` with `refused_because`.
+- A refusal uses up no round. Update the description, then run again.
+- The description comes from `gh pr view`. `--description FILE` stands in for it, for example when there is no pull request.
+- A model round and `record` need no Behaviours section: a model is reviewed against its own intent and sources.
+
+Why: a reviewer with no written behaviours judged the change against what it expected. It asked for behaviour nobody agreed, for platforms the repository doesn't target, and for threats other controls already cover.
 
 ## The pull request comment
 
@@ -35,19 +53,19 @@ It asks `gh pr list --repo <origin's repo> --head <branch> --state open`; `--pr 
 The comment holds:
 
 - the summary line;
-- one table row per finding: severity, kind, origin, file and line, summary;
+- one table row per finding: severity, kind, origin, file and line, the behaviour it names (code rounds), summary;
 - the run id, head commit, agent, reviewer, time and cost.
 
 The comment's address goes in the run's log line (`posted`), or the failure (`post_error`).
 `--no-post` skips the comment.
 
-Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused (over the limit).
+Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 3 refused (over the limit), 4 a decision is needed (a model round's design or unclassed finding), 5 refused (the description lacks what a review needs).
 
 ## Bugs and polish
 
 - Each finding has a kind as well as a severity.
-- **bug**: some input or state gives a wrong result — a crash, a hang, a wrong answer, lost data, a leak, a security hole.
-- **polish**: nothing behaves wrongly — wording, naming, docs, a weak test, style.
+- **bug**: some input or state gives a result a listed behaviour rules out — a crash, a hang, a wrong answer, lost data, a leak.
+- **polish**: nothing behaves wrongly, but the change's text misstates a listed behaviour — wording, naming, docs, a test.
 - Severity says how much harm; kind says whether there is any. An unlikely bug is a low bug, not polish.
 - A round is `clean` only when it has no bugs and no high or medium findings.
 - The summary line counts the bugs: `clean — 0 high, 0 medium, 1 low` is polish only.
@@ -55,6 +73,29 @@ Exit codes: 0 no bugs and no high findings, 1 a bug or a high finding, 2 error, 
 
 Why: severity alone let "low" mean both "rare bug" and "polish".
 A rule of "fix highs and mediums" then merged real bugs, such as a search that hangs on a FIFO.
+
+## Model rounds
+
+- `--review model` reviews a model: a formal specification, its check script and records, its modelling choices and diagrams.
+- A model often changes how things work, so the reference is the model's own intent and sources, never today's code.
+- Each finding also has a class:
+  - **text**: the files misstate what the model does, or leave something out. The author fixes it in the pull request.
+  - **design**: the model shows the mechanism fails a claim, or leaves a case undecided. It goes to the person in charge. Once they decide, the author fixes it on the branch.
+- A finding with no class is logged `unclassed`, for someone to class.
+- Every class counts towards the result, as in a code round. A design or unclassed finding of any severity also makes the round `findings`, since the round stops for it.
+- The reviewer sees earlier model findings with their class. A design finding still open is reported again in each round, and marked as a repeat.
+- A design finding is closed by the decision, recorded in the model's own documents: what was decided, and a link to the person in charge's own words. The method treats a recorded decision as part of the intent, so later rounds don't report it again.
+- A recorded decision with no such link is reported as design, so it comes back to the person in charge.
+- The reviewer can't open links, so nothing in the round checks that a link holds the decision. The person in charge checks it in the diff, before they merge.
+- A round with any design or unclassed finding exits 4, after it logs the run and posts the comment.
+  - It prints a block for the person in charge: each such finding's summary, scenario and open question.
+  - It ends by telling the agent to stop, take the whole round to the person in charge, and fix nothing until they decide.
+  - Why: review-round runs inside an interactive session, and only the person in charge can decide a design question.
+- The summary line counts design and unclassed findings: `N design for the person in charge`, `N unclassed`.
+- The comment gains a class column, and the run's log line records `"review": "model"`.
+- Code rounds and model rounds on one branch share its round limit.
+- Each round's prompt lists only earlier findings of the same review.
+- `record` refuses findings that carry a class unless it is given `--review model`.
 
 ## Repeats
 
@@ -82,7 +123,7 @@ The summary says how many origins the two disagree on.
 
 ## The limit
 
-- A branch may run `REVIEW_ROUND_LIMIT` rounds (default 3).
+- A branch may run `REVIEW_ROUND_LIMIT` rounds (default 5).
 - Only rounds that reviewed count; a refusal or an error uses none up.
 - The next round is the highest round recorded plus one, so imported rounds count.
 - `record --round N` can't use a number already recorded.
@@ -112,8 +153,9 @@ In `~/.local/share/review-round/` (`REVIEW_ROUND_HOME`):
 ## The review
 
 - `run` gives `claude -p` the `pr-review` skill as its method when one exists: `.claude/skills/pr-review/SKILL.md` on the base branch, then in `~/.claude`.
+- A model round looks for the `review-model` skill in the same two places: `.claude/skills/review-model/SKILL.md`.
 - The repo's copy is read from the base branch, so a branch can't rewrite its own review rules.
-- Otherwise it uses a short built-in method. `--method FILE` names another.
+- Otherwise it uses a built-in method, one for code and one for models. `--method FILE` names another.
 - The script puts the commits and the diff in the prompt (past 200,000 characters, the `--stat` and a note to read the files).
 - The reviewer is read-only, whatever the user's settings: `--tools Read,Grep,Glob`, `--permission-mode dontAsk` and `--strict-mcp-config`. It has no shell, since git's own options can read and write any file.
 - It loads no settings files (`--setting-sources ""`). A branch's own `.claude/settings.json` could hold hooks, and hooks run commands; tested: a branch hook runs with the default sources and not with none. This also keeps the user's CLAUDE.md out of its context.
@@ -130,7 +172,7 @@ In `~/.local/share/review-round/` (`REVIEW_ROUND_HOME`):
 |---|---|
 | `REVIEW_ROUND_HOME` | `~/.local/share/review-round` |
 | `REVIEW_ROUND_CLAUDE` | `claude` |
-| `REVIEW_ROUND_LIMIT` | `3` |
+| `REVIEW_ROUND_LIMIT` | `5` |
 | `REVIEW_ROUND_AGENT` | `$USER@host` |
 | `REVIEW_ROUND_MAX_MB` | `5` |
 | `REVIEW_ROUND_GH` | `gh` |
