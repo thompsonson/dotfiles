@@ -87,6 +87,7 @@ font is a single `~/.termux/font.ttf` (no fontconfig/`fc-cache`).
 - `dot_local/bin/executable_claude-tmp-clean`: Removes idle Claude Code session folders under `/tmp/claude-<uid>`, and idle Cargo `target/` folders inside the ones it keeps; dry run unless `--delete`; daily user timer `claude-tmp-clean.timer` (installed, not enabled)
 - `dot_local/bin/executable_review-round`: Runs one code-review round with `claude -p` or records one done elsewhere; reviews code only against the behaviours its pull request's description lists, and exits 5 without reviewing when the description has no Behaviours section; tags each finding pre-existing, original or introduced by a fix (git blame); `--review model` reviews a model against its intent and sources, and classes each finding text or design; logs every run to `~/.local/share/review-round/`; stops after 5 rounds per branch until a person runs `review-round allow`
 - `dot_local/bin/executable_wol`: Wake-on-LAN sender + reachability poller (name → MAC/IP registry, magic packet, poll-ping)
+- `dot_local/bin/executable_gpg-prime`: Unlocks a GPG signing key in `gpg-agent`'s cache for a day, so agent sessions can sign; never puts the passphrase in argv; `--status` checks without prompting
 
 ### Backup
 - `dot_local/bin/executable_sysbak`: Cross-platform USB rsnapshot backup manager (status, list, diff, restore, warn)
@@ -179,6 +180,7 @@ Detailed usage guides are in `docs/`:
 - [`docs/claude-tmp-clean.md`](docs/claude-tmp-clean.md) — Idle Claude Code session temp folder cleaner
 - [`docs/review-round.md`](docs/review-round.md) — Code-review rounds with a run log, finding origins and a round limit
 - [`docs/wol.md`](docs/wol.md) — Wake-on-LAN sender + reachability poller reference
+- [`docs/gpg-prime.md`](docs/gpg-prime.md) — Unlock a GPG signing key once a day for agent sessions
 - [`docs/devenv.md`](docs/devenv.md) — Nix + devenv per-project environments
 - [`docs/dotfiles-agent.md`](docs/dotfiles-agent.md) — Dotfiles agent setup and usage
 - [`docs/claude-code-workflow.md`](docs/claude-code-workflow.md) — How Claude Code operates in this repo (permissions, plan mode, example sessions)

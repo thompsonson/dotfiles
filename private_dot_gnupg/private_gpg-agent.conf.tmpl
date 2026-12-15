@@ -1,3 +1,4 @@
+# gpg-prime caches the passphrase for a day: idle timeout, then hard ceiling.
 default-cache-ttl 86400
 max-cache-ttl 172800
 {{- if and (eq .chezmoi.os "linux") (not .is_termux) (stat "/usr/bin/pinentry") }}
@@ -8,3 +9,6 @@ max-cache-ttl 172800
 # /usr/bin/pinentry is the distro's alternatives link (pinentry-gnome3 on desktops).
 pinentry-program /usr/bin/pinentry
 {{- end }}
+
+# The dev key loan (dev#162/194) presets the borrower's [S] subkey.
+allow-preset-passphrase

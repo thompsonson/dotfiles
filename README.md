@@ -158,6 +158,17 @@ sysup doctor           # Verify tool installation
 
 See [docs/sysup.md](docs/sysup.md) for the full reference.
 
+### GPG Signing in Agent Sessions
+
+Agent and CI sessions cannot prompt for a GPG passphrase. Unlock the key once a day:
+
+```bash
+gpg-prime              # Prompt once; signing then works for a day
+gpg-prime --status     # Exit 0 if signing works, 1 if not; never prompts
+```
+
+See [docs/gpg-prime.md](docs/gpg-prime.md) for the full reference.
+
 ## Testing
 
 ### Local Testing
@@ -208,6 +219,7 @@ Detailed usage guides for the custom tools in this repository:
 
 - [Dev Session Manager](docs/dev.md) -- persistent tmux sessions for multi-device development
 - [System Update Utility](docs/sysup.md) -- cross-platform package manager orchestration
+- [gpg-prime](docs/gpg-prime.md) -- unlock a GPG signing key once a day for agent sessions
 - [Dotfiles Agent](docs/dotfiles-agent.md) -- Claude Code + shell session for dotfiles maintenance
 
 ## Troubleshooting

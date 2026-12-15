@@ -1,0 +1,229 @@
+#!/bin/bash
+# ============================================================================
+# gpg-prime - unlock a GPG signing key for the working day
+# ============================================================================
+# Puts the passphrase in gpg-agent's cache once, so agent and CI sessions,
+# which have no pinentry, can sign. The passphrase never reaches argv.
+#
+# Usage: gpg-prime [options]
+#   gpg-prime                Prime the cache, or report it is already warm
+#   gpg-prime --status       Report cache state only, never prompt
+#   gpg-prime --key <id>     Prime this key instead of the configured one
+#   gpg-prime --help         Show this text
+#
+# --status signs a test message, so it also restarts the idle timeout.
+#
+# Exit: 0 signing works, 1 it does not (a cold cache too), 2 usage error.
+#
+# Key, first hit wins:
+#   --key <id>
+#   $GPG_PRIME_KEY
+#   first non-comment line of ${XDG_CONFIG_HOME:-~/.config}/gpg-prime/key
+#     (per machine, not in git)
+#   git config user.signingkey, read here, unless gpg.format is ssh
+
+set -euo pipefail
+
+if [ -t 1 ]; then
+    C_OK=$'\033[32m'; C_WARN=$'\033[33m'; C_ERR=$'\033[31m'
+    C_DIM=$'\033[2m'; C_OFF=$'\033[0m'
+else
+    C_OK=''; C_WARN=''; C_ERR=''; C_DIM=''; C_OFF=''
+fi
+
+KEY_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/gpg-prime/key"
+ATTEMPTS=3
+
+# gpg's last stderr, to report a failure as what it was.
+WARM_ERR=''
+PRIME_ERR=''
+
+die() { printf '%sgpg-prime: %s%s\n' "$C_ERR" "$*" "$C_OFF" >&2; exit 1; }
+
+# --help prints the header above, so it cannot drift from the flags.
+usage() {
+    awk 'NR==1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+}
+
+resolve_key() {
+    if [ -n "${KEY_ARG:-}" ]; then
+        printf '%s' "$KEY_ARG"; return 0
+    fi
+    if [ -n "${GPG_PRIME_KEY:-}" ]; then
+        printf '%s' "$GPG_PRIME_KEY"; return 0
+    fi
+    local k
+    if [ -r "$KEY_FILE" ]; then
+        k=$(awk '/^[[:space:]]*#/ { next }
+                 { gsub(/[[:space:]]/, ""); if ($0 != "") { print; exit } }' \
+                 "$KEY_FILE" 2>/dev/null || true)
+        [ -n "$k" ] && { printf '%s' "$k"; return 0; }
+    fi
+    # No --global: a repository's own key (or includeIf) wins.
+    # An ssh signing key is a file path, not a GPG key.
+    [ "$(git config --get gpg.format 2>/dev/null || true)" = ssh ] && return 1
+    k=$(git config --get user.signingkey 2>/dev/null || true)
+    [ -n "$k" ] && { printf '%s' "$k"; return 0; }
+    return 1
+}
+
+# Signs with prompting disabled: succeeds only if the passphrase is cached.
+# LC_ALL=C: callers match gpg's English error text.
+cache_is_warm() {
+    WARM_ERR=$(printf '%s' gpg-prime \
+        | LC_ALL=C gpg --batch --yes --pinentry-mode error --local-user "$KEY" \
+              --detach-sign -o /dev/null 2>&1 >/dev/null) && return 0
+    return 1
+}
+
+# A missing passphrase, not an expired, revoked or absent key.
+cold_is_just_cold() {
+    case $WARM_ERR in
+        *'No pinentry'*|*'No passphrase given'*|*'Operation cancelled'*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# default-cache-ttl in seconds: the value set ($NF), else the default ($8).
+cache_ttl() {
+    gpgconf --list-options gpg-agent 2>/dev/null \
+        | awk -F: '/^default-cache-ttl:/ { print ($NF != "") ? $NF : $8; exit }' || true
+}
+
+human_ttl() {
+    local s=${1:-}
+    case $s in
+        ''|*[!0-9]*) printf 'an unknown period'; return 0 ;;
+    esac
+    if   [ "$s" -ge 86400 ]; then printf '%d day(s)'    $(( s / 86400 ))
+    elif [ "$s" -ge 3600  ]; then printf '%d hour(s)'   $(( s / 3600 ))
+    elif [ "$s" -ge 60    ]; then printf '%d minute(s)' $(( s / 60 ))
+    else                          printf '%d second(s)' "$s"
+    fi
+}
+
+key_uid() {
+    gpg --list-keys --with-colons "$KEY" 2>/dev/null \
+        | awk -F: '/^uid:/ { print $10; exit }' || true
+}
+
+KEY_ARG=''
+STATUS_ONLY=0
+while [ $# -gt 0 ]; do
+    case $1 in
+        --status)     STATUS_ONLY=1 ;;
+        --key)        [ $# -ge 2 ] && [ -n "$2" ] \
+                          || { printf 'gpg-prime: --key needs a key id\n' >&2; exit 2; }
+                      KEY_ARG=$2; shift ;;
+        --key=*)      KEY_ARG=${1#--key=}
+                      [ -n "$KEY_ARG" ] \
+                          || { printf 'gpg-prime: --key needs a key id\n' >&2; exit 2; } ;;
+        -h|--help)    usage; exit 0 ;;
+        *)            printf 'gpg-prime: unknown option %s (try --help)\n' "$1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+KEY=$(resolve_key) || die "no signing key configured — pass --key <id>, put a key id in $KEY_FILE, set \$GPG_PRIME_KEY, or run this inside a repository that sets user.signingkey"
+
+if ! LIST_ERR=$(gpg --list-keys "$KEY" 2>&1 >/dev/null); then
+    printf '%sgpg-prime: no such key in this keyring: %s%s\n' "$C_ERR" "$KEY" "$C_OFF" >&2
+    printf '%s\n' "$LIST_ERR" | sed 's/^/    /' >&2 || true
+    exit 1
+fi
+
+UID_TEXT=$(key_uid)
+TTL=$(cache_ttl)
+
+printf 'key   %s\n' "$KEY"
+[ -n "$UID_TEXT" ] && printf 'uid   %s\n' "$UID_TEXT"
+
+if cache_is_warm; then
+    printf '%scache warm%s — signing works, nothing to do\n' "$C_OK" "$C_OFF"
+    printf '%sidle timeout %s from the last signature%s\n' \
+        "$C_DIM" "$(human_ttl "$TTL")" "$C_OFF"
+    exit 0
+fi
+
+if ! cold_is_just_cold; then
+    printf '%sgpg cannot sign with this key%s — no passphrase will change that:\n' \
+        "$C_ERR" "$C_OFF" >&2
+    printf '%s\n' "$WARM_ERR" | sed 's/^/    /' >&2 || true
+    exit 1
+fi
+
+if [ "$STATUS_ONLY" -eq 1 ]; then
+    printf '%scache cold%s — run gpg-prime to unlock it\n' "$C_WARN" "$C_OFF"
+    exit 1
+fi
+
+# Builtin printf: the passphrase never reaches a process's argv.
+prime_with() {
+    PRIME_ERR=$(printf '%s\n' "$1" \
+        | LC_ALL=C gpg --batch --pinentry-mode loopback --passphrase-fd 0 \
+              --local-user "$KEY" --detach-sign -o /dev/null \
+              /dev/null 2>&1 >/dev/null) && return 0
+    return 1
+}
+
+primed=0
+tries=0
+for attempt in $(seq 1 "$ATTEMPTS"); do
+    tries=$attempt
+    PASS=''
+    if [ -t 0 ]; then
+        # IFS= keeps edge whitespace. Ctrl-D fails read; report it, not set -e.
+        read_ok=1
+        IFS= read -rsp "pass  " PASS || read_ok=0
+        printf '\n'
+        if [ "$read_ok" -eq 0 ] && [ -z "$PASS" ]; then
+            die "cancelled at the prompt — cache left cold"
+        fi
+    else
+        # One line from stdin; a last line without a newline still counts.
+        if ! IFS= read -r PASS && [ -z "$PASS" ]; then
+            die "no passphrase on stdin"
+        fi
+    fi
+
+    if [ -z "$PASS" ]; then
+        printf '%sempty passphrase, not sent to the agent%s\n' "$C_WARN" "$C_OFF" >&2
+    elif prime_with "$PASS"; then
+        primed=1
+    else
+        case $PRIME_ERR in
+            *'Bad passphrase'*|*'bad passphrase'*)
+                printf '%sbad passphrase%s' "$C_ERR" "$C_OFF" >&2
+                # Only a terminal is retried.
+                if [ -t 0 ] && [ "$attempt" -lt "$ATTEMPTS" ]; then
+                    printf ' — %d attempt(s) left\n' $(( ATTEMPTS - attempt )) >&2
+                else
+                    printf '\n' >&2
+                fi
+                ;;
+            *)
+                printf '%sgpg failed for a reason a passphrase will not fix%s:\n' \
+                    "$C_ERR" "$C_OFF" >&2
+                printf '%s\n' "$PRIME_ERR" | sed 's/^/    /' >&2 || true
+                PASS=''; unset PASS
+                exit 1
+                ;;
+        esac
+    fi
+
+    PASS=''
+    unset PASS
+    [ "$primed" -eq 1 ] && break
+    [ -t 0 ] || break
+done
+
+[ "$primed" -eq 1 ] || die "gave up after $tries attempt(s) — cache left cold"
+
+# A loopback signature proves the passphrase, not that the agent kept it.
+if cache_is_warm; then
+    printf '%scache primed%s — signing works for %s of idle time\n' \
+        "$C_OK" "$C_OFF" "$(human_ttl "$TTL")"
+    exit 0
+fi
+
+die "the passphrase was accepted but the agent did not keep it — check default-cache-ttl in gpg-agent.conf"
