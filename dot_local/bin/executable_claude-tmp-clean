@@ -73,6 +73,7 @@ Sessions: $PROJECTS
 EOF
 }
 
+ARGS=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
     --delete) DELETE=true ;;
@@ -100,6 +101,15 @@ esac
 if [ ! -d /proc/self/fd ]; then
   echo "claude-tmp-clean: needs Linux /proc to tell which folders are in use; nothing done"
   exit 0
+fi
+
+# Folders written before CLAUDE_CODE_TMPDIR moved still sit under /tmp, and
+# on a tmpfs /tmp they are the ones holding RAM. Clean that root too, by
+# running this script on it, unless the caller named a root.
+LEGACY="/tmp/claude-$(id -u)"
+if [ -z "${CLAUDE_TMP_ROOT:-}" ] && [ "$ROOT" != "$LEGACY" ] && [ -d "$LEGACY" ]; then
+  CLAUDE_TMP_ROOT="$LEGACY" "$0" ${ARGS[@]+"${ARGS[@]}"} || true
+  echo
 fi
 
 if [ ! -d "$ROOT" ]; then
