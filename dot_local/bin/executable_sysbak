@@ -137,7 +137,7 @@ check_mounted() {
   if has mountpoint; then
     mountpoint -q "$mnt" 2>/dev/null
   else
-    mount | grep -q " on $mnt "
+    grep -q " on $mnt " <<<"$(mount)"
   fi
 }
 

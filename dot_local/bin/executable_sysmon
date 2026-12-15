@@ -320,7 +320,7 @@ get_interfaces() {
       local addr status
       addr=$(ifconfig "$iface" 2>/dev/null | awk '/inet / {print $2; exit}')
       if [ -n "$addr" ]; then
-        status=$(ifconfig "$iface" 2>/dev/null | grep -q 'status: active\|UP' && echo "UP" || echo "DOWN")
+        status=$(grep -q 'status: active\|UP' <<<"$(ifconfig "$iface" 2>/dev/null)" && echo "UP" || echo "DOWN")
         echo "$iface $addr $status"
       fi
     done <<< "$ifaces"
@@ -329,7 +329,7 @@ get_interfaces() {
     if has ip; then
       ip -o -4 addr show 2>/dev/null | awk '{split($4,a,"/"); print $2, a[1], $NF}' | while read -r iface addr _; do
         local state
-        state=$(ip link show "$iface" 2>/dev/null | grep -q 'state UP' && echo "UP" || echo "DOWN")
+        state=$(grep -q 'state UP' <<<"$(ip link show "$iface" 2>/dev/null)" && echo "UP" || echo "DOWN")
         echo "$iface $addr $state"
       done
     fi
@@ -685,11 +685,11 @@ cmd_status() {
 
   local ssh_listening=false
   if [ "$IS_MACOS" = true ]; then
-    if lsof -i :22 -P -n 2>/dev/null | grep -q LISTEN; then
+    if grep -q LISTEN <<<"$(lsof -i :22 -P -n 2>/dev/null)"; then
       ssh_listening=true
     fi
   else
-    if ss -tln 2>/dev/null | grep -q ':22 '; then
+    if grep -q ':22 ' <<<"$(ss -tln 2>/dev/null)"; then
       ssh_listening=true
     fi
   fi
