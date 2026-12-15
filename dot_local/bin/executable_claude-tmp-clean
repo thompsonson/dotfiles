@@ -24,13 +24,19 @@
 #   claude-tmp-clean --delete     Remove it
 #
 # Environment (for tests):
-#   CLAUDE_TMP_ROOT       default ${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>
+#   CLAUDE_TMP_ROOT       default ${CLAUDE_CODE_TMPDIR}/claude-<uid>; CLAUDE_CODE_TMPDIR
+#                         defaults to ~/.cache/claude-tmp where /tmp is tmpfs, else /tmp
 #   CLAUDE_PROJECTS_DIR   default ~/.claude/projects
 # ============================================================================
 
 set -euo pipefail
 
 VERSION="1.2.0"
+# The same rule as .zshenv, so the systemd timer, which does not read .zshenv,
+# cleans where the sessions write: ~/.cache/claude-tmp when /tmp is tmpfs.
+if [ -z "${CLAUDE_CODE_TMPDIR:-}" ] && [ "$(stat -f -c %T /tmp 2>/dev/null)" = tmpfs ]; then
+  CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp"
+fi
 ROOT="${CLAUDE_TMP_ROOT:-${CLAUDE_CODE_TMPDIR:-/tmp}/claude-$(id -u)}"
 PROJECTS="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
 DAYS=7
