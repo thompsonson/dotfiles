@@ -4,7 +4,8 @@ Removes idle Claude Code session temp folders.
 
 ## Why
 
-- Claude Code gives each session a folder under `/tmp/claude-<uid>/<project>/<session>/`.
+- Claude Code gives each session a folder under `$CLAUDE_CODE_TMPDIR/claude-<uid>/<project>/<session>/`.
+- `CLAUDE_CODE_TMPDIR` defaults to `/tmp`; `.zshenv` moves it to `~/.cache/claude-tmp` where `/tmp` is in RAM.
 - It holds the session's scratchpad and task output.
 - Nothing removes it when the session ends.
 - Builds and test keyrings inside it can reach many gigabytes.

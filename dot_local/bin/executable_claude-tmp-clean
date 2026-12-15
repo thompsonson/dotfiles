@@ -2,7 +2,8 @@
 # ============================================================================
 # claude-tmp-clean - Remove idle Claude Code session temp folders
 # ============================================================================
-# Claude Code gives each session a folder under /tmp/claude-<uid>/<project>/,
+# Claude Code gives each session a folder under $CLAUDE_CODE_TMPDIR/claude-<uid>/
+# <project>/ (CLAUDE_CODE_TMPDIR defaults to /tmp),
 # holding its scratchpad and task output. Nothing removes them, and test
 # builds inside them can reach many gigabytes.
 #
@@ -23,14 +24,14 @@
 #   claude-tmp-clean --delete     Remove it
 #
 # Environment (for tests):
-#   CLAUDE_TMP_ROOT       default /tmp/claude-<uid>
+#   CLAUDE_TMP_ROOT       default ${CLAUDE_CODE_TMPDIR:-/tmp}/claude-<uid>
 #   CLAUDE_PROJECTS_DIR   default ~/.claude/projects
 # ============================================================================
 
 set -euo pipefail
 
-VERSION="1.1.0"
-ROOT="${CLAUDE_TMP_ROOT:-/tmp/claude-$(id -u)}"
+VERSION="1.2.0"
+ROOT="${CLAUDE_TMP_ROOT:-${CLAUDE_CODE_TMPDIR:-/tmp}/claude-$(id -u)}"
 PROJECTS="${CLAUDE_PROJECTS_DIR:-$HOME/.claude/projects}"
 DAYS=7
 BUILD_DAYS=1
