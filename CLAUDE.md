@@ -180,6 +180,7 @@ Detailed usage guides are in `docs/`:
 - [`docs/claude-tmp-clean.md`](docs/claude-tmp-clean.md) — Idle Claude Code session temp folder cleaner
 - [`docs/review-round.md`](docs/review-round.md) — Code-review rounds with a run log, finding origins and a round limit
 - [`docs/wol.md`](docs/wol.md) — Wake-on-LAN sender + reachability poller reference
+- [`docs/gpg-prime.md`](docs/gpg-prime.md) — Unlock a GPG signing key once a day for agent sessions
 - [`docs/devenv.md`](docs/devenv.md) — Nix + devenv per-project environments
 - [`docs/dotfiles-agent.md`](docs/dotfiles-agent.md) — Dotfiles agent setup and usage
 - [`docs/claude-code-workflow.md`](docs/claude-code-workflow.md) — How Claude Code operates in this repo (permissions, plan mode, example sessions)
