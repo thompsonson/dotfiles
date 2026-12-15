@@ -65,7 +65,7 @@ claude-tmp-clean --keep-builds   # remove idle session folders only
 
 ## Daily timer
 
-The systemd user units `claude-tmp-clean.service` and `claude-tmp-clean.timer` are installed but not enabled.
+The systemd user units `claude-tmp-clean.service` and `claude-tmp-clean.timer` are installed but not enabled. The service runs through `zsh`, which reads `~/.zshenv`, so it cleans the root sessions use.
 To enable them on a machine:
 
 ```bash

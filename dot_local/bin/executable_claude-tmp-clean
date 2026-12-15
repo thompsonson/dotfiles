@@ -34,8 +34,8 @@
 set -euo pipefail
 
 VERSION="1.2.0"
-# The same rule as .zshenv, so the systemd timer, which does not read .zshenv,
-# cleans where the sessions write: ~/.cache/claude-tmp when /tmp is tmpfs.
+# The same rule as .zshenv, for a caller that did not read it. The systemd
+# service runs this through zsh, so it reads .zshenv and its value wins.
 if [ -z "${CLAUDE_CODE_TMPDIR:-}" ] && [ "$(stat -f -c %T /tmp 2>/dev/null)" = tmpfs ]; then
   CLAUDE_CODE_TMPDIR="$HOME/.cache/claude-tmp"
 fi
@@ -137,7 +137,8 @@ human() {
 # does the same to a path before it is compared.
 enc() { printf '%s' "${1//$'\n'/\\012}"; }
 uses=$(mktemp)
-trap 'rm -f "$uses"' EXIT
+# One EXIT trap: it also passes on the old root's run failing (r1.1).
+trap 'rm -f "$uses"; [ "$LEGACY_RC" -eq 0 ] || exit "$LEGACY_RC"' EXIT
 for p in /proc/[0-9]*; do
   [ -O "$p" ] || continue
   comm=$(cat "$p/comm" 2>/dev/null) || continue

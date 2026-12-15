@@ -516,7 +516,7 @@ clean_claude_tmp() {
   if ! has claude-tmp-clean; then return; fi
   info "  Idle Claude Code session folders..."
   # One summary per root: /tmp/claude-<uid> and, where it moved, its new root.
-  claude-tmp-clean --delete 2>&1 | grep -E '^(Kept|[0-9]+ idle|claude-tmp-clean:)' | sed 's/^/    /'
+  claude-tmp-clean --delete 2>&1 | grep -E '^(Removed|Kept|[0-9]+ idle|claude-tmp-clean:)' | sed 's/^/    /'
 }
 
 clean_go() {
