@@ -519,10 +519,12 @@ clean_claude_tmp() {
   # A failure is shown whole and does not stop the rest of `sysup clean` (r2.1, r2.2).
   local out rc=0
   out=$(claude-tmp-clean --delete 2>&1) || rc=$?
+  # On success, everything but the per-folder rows, so warnings show (r3.2);
+  # on failure, all of it (r3.1).
   if [ "$rc" -eq 0 ]; then
-    grep -E '^(Removed|Kept|[0-9]+ idle|claude-tmp-clean:)' <<<"$out" | sed 's/^/    /' || true
+    grep -vE '^(keep|idle|removed?|deleted?) |^$' <<<"$out" | sed 's/^/    /' || true
   else
-    tail -n 20 <<<"$out" | sed 's/^/    /'
+    printf '%s\n' "$out" | sed 's/^/    /'
     warn "    claude-tmp-clean failed (exit $rc); the rest of clean goes on"
   fi
 }
