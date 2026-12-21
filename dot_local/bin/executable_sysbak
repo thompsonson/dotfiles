@@ -1203,7 +1203,7 @@ cmd_config() {
       mkdir -p "$CONFIG_DIR"
       cat > "$CONFIG_FILE" <<'EOF'
 # sysbak configuration — override per machine
-# device=/dev/sda1
+# device=/dev/disk/by-uuid/<uuid>   # stable; /dev/sdX names can swap between boots
 # mount_point=/mnt/backup
 # label=BACKUP
 #
