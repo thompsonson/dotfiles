@@ -1054,6 +1054,7 @@ cmd_doctor() {
       if has findmnt && [[ -b "$DEVICE" ]]; then
         local mounted_src
         mounted_src=$(findmnt -no SOURCE "$MOUNT_POINT" 2>/dev/null | head -1)
+        mounted_src="${mounted_src%%\[*}"  # drop a subvolume or bind root, e.g. /dev/sdb1[/@backup]
         if [[ -n "$mounted_src" ]] && [[ "$(readlink -f "$mounted_src")" != "$(readlink -f "$DEVICE")" ]]; then
           [[ "$quiet" = false ]] && printf "  ${RED}✗${NC} %-18s %s\n" "Mounted device:" "$mounted_src at $MOUNT_POINT, but config says $DEVICE"
           issues=$((issues + 1))
