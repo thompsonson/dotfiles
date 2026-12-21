@@ -1,7 +1,7 @@
 # sysbak configuration — override per machine
 #
 # Uncomment and set for your system:
-# device=/dev/sda1
+# device=/dev/disk/by-uuid/<uuid>   # stable; /dev/sdX names can swap between boots
 # mount_point=/mnt/backup
 # label=BACKUP
 #
