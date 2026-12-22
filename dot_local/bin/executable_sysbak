@@ -717,6 +717,7 @@ cmd_setup() {
     new_label="${BACKUP_LABEL}"
     info "  Using defaults: device=$new_device  mount=$new_mount  label=$new_label"
   else
+    echo -e "  ${DIM}Prefer /dev/disk/by-uuid/<uuid>: /dev/sdX names can swap between boots.${NC}"
     echo -ne "  Device path [${DEVICE:-/dev/sda1}]: "
     read -r new_device
     new_device="${new_device:-${DEVICE:-/dev/sda1}}"
@@ -1042,8 +1043,23 @@ cmd_doctor() {
       [[ "$quiet" = false ]] && printf "  ${RED}✗${NC} %-18s %s\n" "Block device:" "$DEVICE not found"
       issues=$((issues + 1))
     fi
+    # Kernel names such as /dev/sda1 follow plug-in order and can swap
+    # between boots when more than one USB drive is attached.
+    if [[ "$DEVICE" =~ ^/dev/(sd[a-z]+[0-9]*|nvme[0-9]+n[0-9]+(p[0-9]+)?|disk[0-9]+(s[0-9]+)?)$ ]]; then
+      [[ "$quiet" = false ]] && printf "  ${YELLOW}⚠${NC} %-18s %s\n" "Stable name:" "$DEVICE can change between boots; use /dev/disk/by-uuid/<uuid>"
+    fi
     if is_mounted; then
       [[ "$quiet" = false ]] && printf "  ${GREEN}✓${NC} %-18s %s\n" "Mounted:" "at $MOUNT_POINT"
+      # The mounted drive must be the configured one.
+      if has findmnt && [[ -b "$DEVICE" ]]; then
+        local mounted_src
+        mounted_src=$(findmnt -no SOURCE "$MOUNT_POINT" 2>/dev/null | tail -1)  # last = the visible, top mount
+        mounted_src="${mounted_src%%\[*}"  # drop a subvolume or bind root, e.g. /dev/sdb1[/@backup]
+        if [[ -n "$mounted_src" ]] && [[ "$(readlink -f "$mounted_src")" != "$(readlink -f "$DEVICE")" ]]; then
+          [[ "$quiet" = false ]] && printf "  ${RED}✗${NC} %-18s %s\n" "Mounted device:" "$mounted_src at $MOUNT_POINT, but config says $DEVICE"
+          issues=$((issues + 1))
+        fi
+      fi
       # Show disk space
       local usage_line
       usage_line=$(df -k "$MOUNT_POINT" 2>/dev/null | tail -1)
@@ -1188,7 +1204,7 @@ cmd_config() {
       mkdir -p "$CONFIG_DIR"
       cat > "$CONFIG_FILE" <<'EOF'
 # sysbak configuration — override per machine
-# device=/dev/sda1
+# device=/dev/disk/by-uuid/<uuid>   # stable; /dev/sdX names can swap between boots
 # mount_point=/mnt/backup
 # label=BACKUP
 #

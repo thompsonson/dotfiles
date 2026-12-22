@@ -130,8 +130,10 @@ Each job gates on `mountpoint -q` — silently skipped if the drive is disconnec
 Config file: `~/.config/sysbak/config` (a bash script, sourced directly — not INI)
 
 ```bash
-# Device and mount
-device=/dev/sda1
+# Device and mount. Name the drive by UUID (ls -l /dev/disk/by-uuid):
+# kernel names such as /dev/sda1 can swap between boots when several
+# USB drives are attached. `sysbak doctor` warns about a /dev/sdX name.
+device=/dev/disk/by-uuid/<uuid>
 mount_point=/mnt/backup
 label=BACKUP
 
